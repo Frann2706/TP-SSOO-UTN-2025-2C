@@ -20,9 +20,9 @@ int main(int argc, char* argv[]) {
     char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     int tiempo = config_get_int_value(config, "TIEMPO_AGING");
     
+    iniciar_servidores(puerto, logger);
 
     return 0;
-
 }
 
 // para recibir el path y la prioridad

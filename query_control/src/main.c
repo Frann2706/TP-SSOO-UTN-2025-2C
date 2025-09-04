@@ -32,6 +32,12 @@ int main(int argc, char* argv[]) {
 
     enviar_path_y_prioridad(socket_master,path,prioridad);
     
+    while (1){
+        int cod_op = recibir_operacion(socket_master, logger);
+
+        
+    }
+    
     
     return 0;
 }
