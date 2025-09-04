@@ -5,8 +5,7 @@
 #include <netdb.h>
 #include "op_code.h"
 
-void enviar_mensaje(char *mensaje, int socket_cliente, t_log *logger)
-{
+void enviar_mensaje(char *mensaje, int socket_cliente, t_log *logger){
 	t_paquete *paquete = malloc(sizeof(t_paquete));
 
 	paquete->codigo_operacion = MENSAJE;

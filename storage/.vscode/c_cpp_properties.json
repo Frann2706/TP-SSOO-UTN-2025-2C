@@ -4,7 +4,9 @@
       "name": "Linux",
       "includePath": [
         "${workspaceFolder}/src",
-        "${workspaceFolder}/../utils/src"
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/../utils/src",
+        "${workspaceFolder}/../utils/include"
       ],
       "defines": [],
       "compilerPath": "/usr/bin/gcc",
