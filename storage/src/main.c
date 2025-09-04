@@ -6,6 +6,8 @@
 #include <commons/config.h>
 #include <commons/log.h>
 
+extern bool fresh_start;
+
 int main(int argc, char* argv[]) {
     saludar("storage");
 
@@ -15,6 +17,20 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
         return EXIT_FAILURE;
     }
+
+    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    char* start = config_get_string_value(config, "FRESH_START");
+    if(strcmp(start, TRUE) == 0){
+        fresh_start = true;
+    } else{
+        fresh_start = false;
+    }
+    
+    char* punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
+    int retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
+    int retardo_aceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
+    
+    
 
     return 0;
 }

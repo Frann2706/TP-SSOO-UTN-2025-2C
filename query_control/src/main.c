@@ -16,7 +16,10 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     
+    char* ip_master = config_get_string_value(config, "IP_MASTER");
+    int puerto_master = config_get_int_value(config, "PUERTO_MASTER");
 
+    crear_conexion(ip_master, puerto_master);
 
     
     

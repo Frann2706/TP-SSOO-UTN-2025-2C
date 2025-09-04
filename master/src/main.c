@@ -16,6 +16,11 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
+    char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
+    int tiempo = config_get_int_value(config, "TIEMPO_AGING");
+    
+
     return 0;
 
 }
