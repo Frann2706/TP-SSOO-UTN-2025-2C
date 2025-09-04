@@ -4,7 +4,9 @@
 typedef enum {
     
     OP_PATH_PRIORIDAD,
-    MENSAJE    
+    MENSAJE,
+    LECTURA_QUERY,
+    FIN_QUERY    
 } op_code;
 
 #endif

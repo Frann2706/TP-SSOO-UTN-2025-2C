@@ -29,12 +29,22 @@ int main(int argc, char* argv[]) {
     int puerto_master = config_get_int_value(config, "PUERTO_MASTER");
 
     int socket_master = crear_conexion(ip_master, puerto_master);
+    log_info(logger,"## Conexión al Master exitosa. IP: %d, Puerto: %d",ip_master,puerto_master);
 
+    log_info(logger,"“## Solicitud de ejecución de Query: %s, prioridad: %d",path,prioridad);
     enviar_path_y_prioridad(socket_master,path,prioridad);
     
     while (1){
         int cod_op = recibir_operacion(socket_master, logger);
-
+        switch(cod_op){
+            case LECTURA_QUERY: {
+                break;
+            }
+            case FIN_QUERY: {
+                log_info(logger,"## Query Finalizada - <MOTIVO>");
+                break;
+            }
+        }
         
     }
     
