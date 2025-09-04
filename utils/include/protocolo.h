@@ -50,4 +50,6 @@ void eliminar_paquete(t_paquete* paquete);
 
 void liberar_conexion(int socket_cliente);
 
+void enviar_path_y_prioridad(int sock, char* path, int prioridad);
+
 #endif

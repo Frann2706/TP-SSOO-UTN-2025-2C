@@ -121,3 +121,26 @@ void liberar_conexion(int socket_cliente)
 {
 	close(socket_cliente);
 }
+
+void enviar_path_y_prioridad(int sock, char* path, int prioridad) {
+    t_paquete *p = malloc(sizeof(t_paquete));
+    p->codigo_operacion = OP_PATH_PRIORIDAD;
+    p->buffer = malloc(sizeof(t_buffer));
+
+    int len_path = (int)strlen(path) + 1; // incluye '\0'
+    int sz = (sizeof(int)+len_path) + (sizeof(int)+sizeof(int));
+    p->buffer->size = sz;
+    p->buffer->stream = malloc(sz);
+
+    int desp = 0, item_int = sizeof(int);
+    memcpy(p->buffer->stream + desp, &len_path, sizeof(int)); desp += sizeof(int);
+    memcpy(p->buffer->stream + desp, path, len_path);         desp += len_path;
+
+    memcpy(p->buffer->stream + desp, &item_int, sizeof(int)); desp += sizeof(int);
+    memcpy(p->buffer->stream + desp, &prioridad, item_int);   desp += item_int;
+
+    int total = p->buffer->size + 2*sizeof(int);
+    void *ser = serializar_paquete(p, total);
+    send(sock, ser, total, 0);
+    free(ser); eliminar_paquete(p);
+}

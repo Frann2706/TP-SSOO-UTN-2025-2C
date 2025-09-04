@@ -9,8 +9,17 @@
 int main(int argc, char* argv[]) {
     saludar("query_control");
     
+     // me asguro de que se indico el dispositivo
+    if (argc != 4) {
+        printf("Uso: %s [archivo_config] [archivo_query] [prioridad]", argv[0]);
+        return EXIT_FAILURE;
+    }
+    
+    char* path = argv[2];
+    int prioridad = argv[3];
+
     t_log* logger = iniciar_logger("Query_Control.log", "Query_Control", LOG_LEVEL_INFO);
-    t_config* config = leer_config("confQuery.cfg", logger);
+    t_config* config = leer_config("confQuery.cfg", logger); // desp cambiamos confQuery.cfg por argv[1]
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
         return EXIT_FAILURE;
@@ -19,8 +28,9 @@ int main(int argc, char* argv[]) {
     char* ip_master = config_get_string_value(config, "IP_MASTER");
     int puerto_master = config_get_int_value(config, "PUERTO_MASTER");
 
-    crear_conexion(ip_master, puerto_master);
+    int socket_master = crear_conexion(ip_master, puerto_master);
 
+    enviar_path_y_prioridad(socket_master,path,prioridad);
     
     
     return 0;

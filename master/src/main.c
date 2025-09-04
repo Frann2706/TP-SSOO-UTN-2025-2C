@@ -24,3 +24,12 @@ int main(int argc, char* argv[]) {
     return 0;
 
 }
+
+// para recibir el path y la prioridad
+//t_list* lst = recibir_paquete(sock); // op == OP_PATH_PRIORIDAD
+//char* path_rx = list_get(lst, 0); // (usalo directo)
+//int*  prio_rx = list_get(lst, 1);
+//int prio = *prio_rx;
+//free(prio_rx);
+//list_destroy(lst2);
+//cuando terminas de usar path_rx , free(path_rx)
