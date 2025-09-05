@@ -16,7 +16,7 @@ int main(int argc, char* argv[]) {
     }
     
     char* path = argv[2];
-    int prioridad = argv[3];
+    int prioridad = atoi(argv[3]);
 
     t_log* logger = iniciar_logger("Query_Control.log", "Query_Control", LOG_LEVEL_INFO);
     t_config* config = leer_config("confQuery.cfg", logger); // desp cambiamos confQuery.cfg por argv[1]

@@ -8,6 +8,8 @@
 #include <worker.h>
 #include <thread_listener.h>
 #include <pthread.h>
+#include <stdio.h>
+
 
 int socket_storage;
 int socket_master;
@@ -23,6 +25,7 @@ int retardo_memoria;
 char* algoritmo;
 char* path_queries;
 
+void leer_configuracion(t_config* config);
 
 int main(int argc, char* argv[]) {
     saludar("worker");
@@ -66,10 +69,10 @@ int main(int argc, char* argv[]) {
 
 
 void leer_configuracion(t_config* config){
-    char* ip_master = config_get_string_value(config, "IP_MASTER");
-    int puerto_master = config_get_int_value(config, "PUERTO_MASTER");
-    char* ip_storage = config_get_string_value(config, "IP_STORAGE");
-    int puerto_storage = config_get_int_value(config, "PUERTO_STORAGE");
+    ip_master = config_get_string_value(config, "IP_MASTER");
+    puerto_master = config_get_int_value(config, "PUERTO_MASTER");
+    ip_storage = config_get_string_value(config, "IP_STORAGE");
+    puerto_storage = config_get_int_value(config, "PUERTO_STORAGE");
     tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
     retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
     algoritmo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
