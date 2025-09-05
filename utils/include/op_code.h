@@ -3,10 +3,20 @@
 
 typedef enum {
     
+    HANDSHAKE_MASTER,
+    HANDSHAKE_STORAGE,
+    HANDSHAKE_WORKER,
+
+    EJECUTAR_CONTEXTO, //NOOOO OTRA VEZ NOOOOO
+    DESALOJO_EXIT,
+    DESALOJO,
+
+
     OP_PATH_PRIORIDAD,
     MENSAJE,
     LECTURA_QUERY,
     FIN_QUERY    
+
 } op_code;
 
 #endif

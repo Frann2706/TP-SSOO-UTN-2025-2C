@@ -20,7 +20,7 @@ t_config* leer_config(char* arch_cfg, t_log* logger){
     if(!config){
         log_error(logger,"No se pudo leer el archivo de configuracion");
         log_destroy(logger);
-        return EXIT_FAILURE;
+        return NULL;
     }
     return config;
 }

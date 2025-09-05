@@ -5,28 +5,73 @@
 #include <stdlib.h>
 #include <commons/config.h>
 #include <commons/log.h>
+#include <worker.h>
+#include <thread_listener.h>
+#include <pthread.h>
+
+int socket_storage;
+int socket_master;
+t_log* logger;
+
+char* ip_master;
+int puerto_master;
+char* ip_storage;
+int puerto_storage;
+
+int tam_memoria;
+int retardo_memoria;
+char* algoritmo;
+char* path_queries;
+
 
 int main(int argc, char* argv[]) {
     saludar("worker");
 
-    t_log* logger = iniciar_logger("Worker.log", "WORKER", LOG_LEVEL_INFO);
+    if (argc != 3) {
+        printf("Uso: %s [archivo_config] [ID Worker]", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    char* config_path = argv[1];
+    char* id = argv[2];
+
+    logger = iniciar_logger("Worker.log", "WORKER", LOG_LEVEL_INFO);
     t_config* config = leer_config("confWorker.cfg", logger);
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
         return EXIT_FAILURE;
     }
 
+    leer_configuracion(config);
+
+    socket_storage = crear_conexion(ip_storage, puerto_storage);
+    socket_master = crear_conexion(ip_master, puerto_master);
+
+    //aca envio nada y me devuelve el storage
+    handshake_worker_storage(logger);
+
+    //aca envio el id al master
+    handshake_worker_master(logger, id);
+    
+
+    pthread_t tid_master;
+    pthread_create(&tid_master, NULL, master_escuchar, NULL);
+
+    pthread_join(tid_master, NULL);
+
+    config_destroy(config);
+    log_destroy(logger);
+    return 0;
+}
+
+
+void leer_configuracion(t_config* config){
     char* ip_master = config_get_string_value(config, "IP_MASTER");
     int puerto_master = config_get_int_value(config, "PUERTO_MASTER");
     char* ip_storage = config_get_string_value(config, "IP_STORAGE");
     int puerto_storage = config_get_int_value(config, "PUERTO_STORAGE");
-    int tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
-    int retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
-    char* algoritmo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
-    char* path_queries = config_get_string_value(config, "PATH_QUERIES");
-
-    
-
-
-    return 0;
+    tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
+    retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
+    algoritmo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
+    path_queries = config_get_string_value(config, "PATH_QUERIES");
 }
