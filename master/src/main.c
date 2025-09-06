@@ -6,6 +6,9 @@
 #include <commons/config.h>
 #include <commons/log.h>
 
+t_list* g_workers  = NULL;
+t_list* g_qc_inbox = NULL;
+
 int main(int argc, char* argv[]) {
     saludar("master");
     
@@ -19,6 +22,9 @@ int main(int argc, char* argv[]) {
     int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
     char* algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     int tiempo = config_get_int_value(config, "TIEMPO_AGING");
+
+    g_workers  = list_create();
+    g_qc_inbox = list_create();
     
     iniciar_servidores(puerto, logger);
 

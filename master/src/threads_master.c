@@ -1,71 +1,117 @@
 #include "threads_master.h"
-#include <socket_utils.h>
-#include <stdlib.h>
+#include "externthreads.h"
+
 #include <op_code.h>
 #include <protocolo.h>
-#include <string.h>
-#include <pthread.h>
-#include <protocolo.h>
+#include <socket_utils.h>
+
+#include <commons/collections/list.h>
 #include <commons/log.h>
 
-void iniciar_servidores(int puerto, t_log* logger){
-    int socket_servidor = iniciar_servidor(puerto, logger);
+#include <pthread.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <errno.h>
 
+/* ========= Handler por cliente ========= */
 
-    while (1){
-        int socket_cliente = esperar_cliente(socket_servidor, logger);
+typedef struct {
+    int   socket_cliente;
+    t_log* logger;
+} t_args_cliente;
 
-        if (socket_cliente == -1){
-            log_error(logger, "Errorsini nardiellini");
-            continue;
+void* atender_cliente(void* arg) {
+    t_args_cliente* a = (t_args_cliente*)arg;
+    int   sock   = a->socket_cliente;
+    t_log* logger = a->logger;
+    free(a);
+
+    int rol = 0; // 0 desconocido, 1 worker, 2 qc
+
+    while (1) {
+        int op = recibir_operacion(sock, logger);
+        if (op == -1) {
+            if (rol == 1) quitar_worker_por_sock(sock);
+            else if (rol == 2) limpiar_qc_por_sock(sock);
+            close(sock);
+            break;
         }
-        
-        t_args_server* args = malloc(sizeof(t_args_server));
-        args->socket_cliente = socket_cliente;
-        args->logger = logger;
 
-        pthread_t hilo_cliente;
-        pthread_create(&hilo_cliente, NULL, atender_cliente, (void*)args);
-        pthread_detach(hilo_cliente);
+        switch (op) {
+
+        /* ---- WORKER: handshake + registro ---- */
+        case HANDSHAKE_MASTER: {
+            rol = 1;
+            char* ident = recibir_nombre(sock, logger);   // utils
+            if (!ident) {
+                // no registramos nada si el handshake falló
+                break;
+            }
+            registrar_worker(sock, ident, logger);
+            free(ident); // lo alocó utils
+            break;
+        }
+
+        /* ---- QUERY CONTROL: llegada de path y prioridad ---- */
+        case OP_PATH_PRIORIDAD: {
+    rol = 2;
+
+    t_list* items = recibir_paquete(sock);
+    if (!items || list_size(items) < 2) {
+        if (items) list_destroy_and_destroy_elements(items, free);
+        log_info(logger, "OP_PATH_PRIORIDAD inválido (fd=%d)", sock);
+        break;
     }
+
+    char* path_in = list_get(items, 0);   // viene heap; tiene '\0'
+    void* prio_in = list_get(items, 1);   // 4 bytes con el int
+
+    int prioridad = 0;
+    memcpy(&prioridad, prio_in, sizeof(int)); // seguro si el emisor puso sizeof(int)
+
+    // registrar_qc_query hace strdup(path), así que podemos destruir el paquete
+    registrar_qc_query(sock, path_in, prioridad, logger);
+
+    // Limpieza de los items del paquete (utils/commons)
+    list_destroy_and_destroy_elements(items, free);
+    break;
 }
 
-void* atender_cliente(void* args){
-    t_args_server* datos = (t_args_server*) args;
-    int socket_cliente = datos->socket_cliente;
-    t_log* logger = datos->logger;
-    free(datos);
 
-    while (1){
-        
-        int cod_op = recibir_operacion(socket_cliente, logger);
-
-        switch (cod_op){
-            case OP_PATH_PRIORIDAD:{
-                log_info(logger, "SE CONECTO EL QUERY_MASTER");
-
-                //ejecutar_handshake_query_control(parametros) , 
-                // hace un nuevo archivo corte memoria con operaciones_m 
-                // y ahi pone eso y adentro t_lit* srt = recibir_paquete(cliente, logger); 
-                // y dsps char* path = list_get(srt, 0);
-                // int* priori = list_get(srt, 1);
-                // int prioridad = *priori;
-                // free(priori);
-                // list_and_destroy(srt);
-                
-                break;
-            }
-            
-            case -1:{
-                log_info(logger, "se desconecto un cliente");
-                break;
-            }
-
-            default:{
-                break;
-            }
+        default:
+            // Por ahora ignoramos otros opcodes (se agregarán con el planificador)
+            break;
         }
-
     }
 
+    return NULL;
+}
+
+/* ========= Aceptor principal ========= */
+
+void iniciar_servidores(int puerto, t_log* logger) {
+ 
+    int sock_srv = iniciar_servidor(puerto, logger);
+    if (sock_srv < 0) {
+        log_error(logger, "Master: no se pudo abrir el puerto %d", puerto);
+        return;
+    }
+    log_info(logger, "Master escuchando en puerto %d ...", puerto);
+
+    while (1) {
+        int sock_cli = esperar_cliente(sock_srv, logger);
+        if (sock_cli < 0) {
+            if (errno == EINTR) continue;
+            log_error(logger, "Master: error aceptando cliente");
+            continue;
+        }
+
+        pthread_t th;
+        t_args_cliente* args = malloc(sizeof *args);
+        args->socket_cliente = sock_cli;
+        args->logger = logger;
+        pthread_create(&th, NULL, atender_cliente, args);
+        pthread_detach(th);
+    }
 }

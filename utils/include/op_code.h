@@ -7,8 +7,7 @@ typedef enum {
     HANDSHAKE_STORAGE,
     HANDSHAKE_WORKER,
 
-    //ya lo podemos borrar jajaja
-    EJECUTAR_CONTEXTO, //NOOOO OTRA VEZ NOOOOO
+  
     EJECUTAR_QUERY,
     DESALOJO_EXIT,
     DESALOJO,

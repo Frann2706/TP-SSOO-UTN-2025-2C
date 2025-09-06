@@ -1,0 +1,15 @@
+#ifndef externthreads
+#define externthreads
+
+#include <commons/log.h>
+
+/* Registro / limpieza de conexiones*/
+void registrar_worker(int sock, const char* ident, t_log* logger);
+void quitar_worker_por_sock(int sock);
+
+void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* logger);
+void limpiar_qc_por_sock(int qc_sock);
+int cantidad_workers(void);
+
+
+#endif
