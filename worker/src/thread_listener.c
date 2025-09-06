@@ -1,6 +1,7 @@
 #include "thread_listener.h"
 #include <op_code.h>
 #include <commons/log.h>
+#include <commons/collections/list.h>
 #include <stdlib.h>
 #include <protocolo.h>
 #include <worker.h>
@@ -18,12 +19,14 @@ extern int retardo_memoria;
 extern char* algoritmo;
 extern char* path_queries;
 
+t_query query;
 
+sem_t sem_execute;
 
 pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
 
 void* master_escuchar(void* args){
-    
+      
     while (1){
     
         int cod_op = recibir_operacion(socket_master, logger);
@@ -32,26 +35,23 @@ void* master_escuchar(void* args){
 
             case EJECUTAR_QUERY:{
                 log_info(logger, "A laburar papi");
-                
-                //RECIBIMOS LOS DATOS ACA
-                char* path;
-                query_id;
-                pc;
 
+                query = recibir_query(socket_master, logger);
 
-                // LO CAMBIAMOS ACA
                 char path_query[256];
-                sprintf(path_query, "%s%s", path_queries,path);
+                sprintf(path_query, "%s%s", path_queries, query.path_query);
+                
+                query.path_query = strdup(path_query);
 
-                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
+                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query.qid , path_query);
 
-                laburo = true;
+                sem_post(&sem_execute);
                 
                 break;
             }
 
             case DESALOJO:{
-
+                
                 log_info(logger, "desalojandin ando");
 
                 break;

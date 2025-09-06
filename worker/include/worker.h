@@ -9,10 +9,12 @@ typedef struct {
     int pc;
 } t_query;
 
-
 void handshake_worker_storage(t_log* logger);
-
 void handshake_worker_master(t_log* logger, char* identificador);
+
+t_query recibir_query(socket_master);
+
+
 
 #endif
 

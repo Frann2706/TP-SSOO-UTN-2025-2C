@@ -21,8 +21,9 @@ void handshake_worker_storage(t_log* logger){
         exit(EXIT_FAILURE);
     }
 
-    //nc como recibir Santi, ayudame con esto y que quede
-    // block_size = la porqueria que recibimos
+    t_list* lista = recibir_paquete(socket_storage);
+    int* bloque = list_get(lista, 0);
+    block_size = *bloque;
     
 }
 
@@ -43,4 +44,21 @@ void handshake_worker_master(t_log* logger, char* identificador){
 
 	free(a_enviar);
 	eliminar_paquete(paquete);
+}
+
+t_query recibir_query(socket_master){
+    
+    t_query aux_query;
+
+    t_list* query_control = recibir_paquete(socket_master);
+    int* aux_qid = list_get(query_control, 0);
+    aux_query.path_query = list_get(query_control, 1);
+    int* aux_pc = list_get(query_control, 2);
+    aux_query.qid = *aux_qid;
+    aux_query.pc = *aux_pc;
+
+    free(aux_qid);
+    free(aux_pc);
+    list_destroy_and_destroy_elements(query_control, free);
+    return aux_query;
 }

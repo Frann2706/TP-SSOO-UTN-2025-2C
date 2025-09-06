@@ -7,6 +7,7 @@
 #include <commons/log.h>
 #include <worker.h>
 #include <thread_listener.h>
+#include <thread_interpreter.h>
 #include <pthread.h>
 #include <stdio.h>
 
@@ -57,10 +58,12 @@ int main(int argc, char* argv[]) {
     handshake_worker_master(logger, id);
     
 
-    pthread_t tid_master;
+    pthread_t tid_master, tid_interpreter;
     pthread_create(&tid_master, NULL, master_escuchar, NULL);
+    pthread_create(&tid_interpreter, NULL, thread_interpreter, NULL);
 
     pthread_join(tid_master, NULL);
+    pthread_join(tid_interpreter, NULL);
 
     config_destroy(config);
     log_destroy(logger);
