@@ -25,6 +25,9 @@ void handshake_worker_storage(t_log* logger){
     int* bloque = list_get(lista, 0);
     block_size = *bloque;
     
+    free(bloque);
+    list_destroy_and_destroy_elements(lista, free);
+
 }
 
 void handshake_worker_master(t_log* logger, char* identificador){
