@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <commons/config.h>
 #include <commons/log.h>
+#include <commons/collections/dictionary.h>
 #include <worker.h>
 #include <thread_listener.h>
 #include <thread_interpreter.h>
@@ -27,7 +28,10 @@ int retardo_memoria;
 char* algoritmo;
 char* path_queries;
 
+t_dictionary* dic_query_data;
+
 void leer_configuracion(t_config* config);
+void cargar_estructuras();
 
 int main(int argc, char* argv[]) {
     saludar("worker");
@@ -48,6 +52,7 @@ int main(int argc, char* argv[]) {
     }
 
     leer_configuracion(config);
+    cargar_estructuras();
 
     //socket_storage = crear_conexion(ip_storage, puerto_storage);
     socket_master = crear_conexion(ip_master, puerto_master);
@@ -81,4 +86,8 @@ void leer_configuracion(t_config* config){
     retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
     algoritmo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
     path_queries = config_get_string_value(config, "PATH_QUERIES");
+}
+
+void cargar_estructura(){
+    dic_query_data = dictionary_create();
 }

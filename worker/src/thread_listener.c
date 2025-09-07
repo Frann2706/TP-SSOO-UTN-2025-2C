@@ -7,6 +7,7 @@
 #include <worker.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdio.h>
 
 //Variables globales del MAIN
 extern int socket_storage;
@@ -26,7 +27,7 @@ sem_t sem_execute;
 pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
 
 void* master_escuchar(void* args){
-      
+
     while (1){
     
         int cod_op = recibir_operacion(socket_master, logger);
@@ -36,7 +37,7 @@ void* master_escuchar(void* args){
             case EJECUTAR_QUERY:{
                 log_info(logger, "A laburar papi");
 
-                query = recibir_query(socket_master, logger);
+                query = recibir_query(socket_master);
 
                 char path_query[256];
                 sprintf(path_query, "%s%s", path_queries, query.path_query);
