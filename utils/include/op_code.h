@@ -16,7 +16,9 @@ typedef enum {
     OP_PATH_PRIORIDAD,
     MENSAJE,
     LECTURA_QUERY,
-    FIN_QUERY    
+    FIN_QUERY,
+    OP_WORKER_FIN_QUERY,
+    OP_WORKER_LECTURA    
 
 } op_code;
 

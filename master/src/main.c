@@ -3,11 +3,13 @@
 #include <op_code.h>
 #include <protocolo.h>
 #include <stdlib.h>
+#include <commons/collections/queue.h>
 #include <commons/config.h>
 #include <commons/log.h>
 
 t_list* g_workers  = NULL;
 t_dictionary* g_qc_inbox = NULL;
+t_queue* g_ready_fifo;
 
 int main(int argc, char* argv[]) {
     saludar("master");

@@ -11,5 +11,9 @@ void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* log
 void limpiar_qc_por_sock(int qc_sock);
 int cantidad_workers(void);
 
+t_qc_query* buscar_qc_por_sock(int qc_sock);
+t_qc_query* buscar_qc_por_id(int query_id);
+void intentar_despachar(t_log* logger);
+
 
 #endif

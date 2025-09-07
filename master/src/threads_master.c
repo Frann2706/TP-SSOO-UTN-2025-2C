@@ -55,28 +55,32 @@ void* atender_cliente(void* arg) {
 
         /* ---- QUERY CONTROL: llegada de path y prioridad ---- */
         case OP_PATH_PRIORIDAD: {
-    rol = 2;
+            rol = 2;
 
-    t_list* items = recibir_paquete(sock);
-    if (!items || list_size(items) < 2) {
-        if (items) list_destroy_and_destroy_elements(items, free);
-        log_info(logger, "OP_PATH_PRIORIDAD inválido (fd=%d)", sock);
-        break;
-    }
+            t_list* items = recibir_paquete(sock);
+            if (!items || list_size(items) < 2) {
+                if (items) list_destroy_and_destroy_elements(items, free);
+                log_info(logger, "OP_PATH_PRIORIDAD inválido (fd=%d)", sock);
+                break;
+            }
 
-    char* path_in = list_get(items, 0);   // viene heap; tiene '\0'
-    void* prio_in = list_get(items, 1);   // 4 bytes con el int
+            char* path_in = list_get(items, 0);   // viene heap; tiene '\0'
+            void* prio_in = list_get(items, 1);   // 4 bytes con el int
 
-    int prioridad = 0;
-    memcpy(&prioridad, prio_in, sizeof(int)); // seguro si el emisor puso sizeof(int)
+            int prioridad = 0;
+            memcpy(&prioridad, prio_in, sizeof(int)); // seguro si el emisor puso sizeof(int)
 
-    // registrar_qc_query hace strdup(path), así que podemos destruir el paquete
-    registrar_qc_query(sock, path_in, prioridad, logger);
+            // registrar_qc_query hace strdup(path), así que podemos destruir el paquete
+            registrar_qc_query(sock, path_in, prioridad, logger);
 
-    // Limpieza de los items del paquete (utils/commons)
-    list_destroy_and_destroy_elements(items, free);
-    break;
-}
+            // Limpieza de los items del paquete (utils/commons)
+            list_destroy_and_destroy_elements(items, free);
+            break;
+        }
+
+        case OP_WORKER_LECTURA: {} // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
+
+        case OP_WORKER_FIN_QUERY: {} // ACA MARCAMOS EL WORKER LIBRE Y ?LIBERAMOS LA QUERY?(CREO)
 
 
         default:
