@@ -4,6 +4,7 @@
 #include <protocolo.h>
 #include <socket_utils.h>
 
+#include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 #include <commons/log.h>
 
@@ -15,9 +16,7 @@
 
 /* Externs: las listas se DEFINEN en main.c */
 extern t_list* g_workers;    // lista de t_worker*
-extern t_list* g_qc_inbox;   // lista de t_qc_query*
-
-
+extern t_dictionary* g_qc_by_sock;   // diccionario de t_qc_query*
 
 
 pthread_mutex_t mutex_workers  = PTHREAD_MUTEX_INITIALIZER;
@@ -26,6 +25,7 @@ int next_query_id   = 0;
 
 /* ========= Registro / limpieza ========= */
 
+/* ========= WORKERS ========= */
 
 int cantidad_workers(void) {
     pthread_mutex_lock(&mutex_workers);
@@ -64,17 +64,28 @@ void quitar_worker_por_sock(int sock) {
     pthread_mutex_unlock(&mutex_workers);
 }
 
+/* ========= QUERYS ========= */
+
 void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* logger) {
     t_qc_query* q = malloc(sizeof *q);
     q->qc_sock   = qc_sock;
     q->path      = strdup(path);
     q->prioridad = prioridad;
     q->query_id  = next_query_id++;
+    q->pc        = 0;
 
     pthread_mutex_lock(&mutex_qc_inbox);
-    if (!g_qc_inbox) g_qc_inbox = list_create();
-    list_add(g_qc_inbox, q);
+    if (!g_qc_by_sock) g_qc_by_sock = dictionary_create();
+
+    // clave = string del socket 
+    char keybuf[32];
+    snprintf(keybuf, sizeof(keybuf), "%d", qc_sock);
+    char* key = strdup(keybuf);
+
+    dictionary_put(g_qc_by_sock, key, q);
     pthread_mutex_unlock(&mutex_qc_inbox);
+
+    free(key); 
 
     int nmulti = cantidad_workers();
     log_info(logger,
@@ -84,14 +95,15 @@ void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* log
 
 void limpiar_qc_por_sock(int qc_sock) {
     pthread_mutex_lock(&mutex_qc_inbox);
-    if (g_qc_inbox) {
-        for (int i = list_size(g_qc_inbox) - 1; i >= 0; --i) {
-            t_qc_query* q = list_get(g_qc_inbox, i);
-            if (q->qc_sock == qc_sock) {
-                list_remove(g_qc_inbox, i);
-                free(q->path);
-                free(q);
-            }
+    if (g_qc_by_sock) {
+        char keybuf[32];
+        snprintf(keybuf, sizeof(keybuf), "%d", qc_sock);
+
+        /* dictionary_remove devuelve el valor y elimina la entrada */
+        t_qc_query* q = dictionary_remove(g_qc_by_sock, keybuf);
+        if (q) {
+            free(q->path);
+            free(q);
         }
     }
     pthread_mutex_unlock(&mutex_qc_inbox);

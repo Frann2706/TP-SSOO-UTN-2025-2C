@@ -7,7 +7,7 @@
 #include <commons/log.h>
 
 t_list* g_workers  = NULL;
-t_list* g_qc_inbox = NULL;
+t_dictionary* g_qc_inbox = NULL;
 
 int main(int argc, char* argv[]) {
     saludar("master");

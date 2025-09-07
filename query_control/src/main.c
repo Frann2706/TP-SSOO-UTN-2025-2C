@@ -38,16 +38,30 @@ int main(int argc, char* argv[]) {
         int cod_op = recibir_operacion(socket_master, logger);
         switch(cod_op){
             case LECTURA_QUERY: {
+                log_info(logger,"## Lectura realizada: Archivo <File:Tag>, contenido: <CONTENIDO>");
                 break;
             }
             case FIN_QUERY: {
                 log_info(logger,"## Query Finalizada - <MOTIVO>");
                 break;
             }
+            case -1:{
+                log_error(logger, "Se desconectó el Kernel");
+                config_destroy(config);
+                log_destroy(logger);
+                liberar_conexion(socket_master);
+                return EXIT_FAILURE;
+            }
+            case 1: {
+                log_warning(logger, "Operacion desconocida en QC");
+                break;
+            }
         }
         
     }
-    
+    config_destroy(config);
+    log_destroy(logger);
+    liberar_conexion(socket_master);
     
     return 0;
 }
