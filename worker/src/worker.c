@@ -15,7 +15,6 @@ extern t_log* logger;
 
 extern t_dictionary* dic_query_data;
 
-
 pthread_mutex_t mutex_query_data = PTHREAD_MUTEX_INITIALIZER;
 
 void handshake_worker_storage(t_log* logger){
@@ -104,7 +103,6 @@ t_list* cargar_instrucciones(char* path_script, t_log* logger) {
     return instrucciones;
 }
 
-
 void free_query_data(t_query_data* query) {
     if (!query) return;
     free(query->path);
@@ -170,78 +168,395 @@ t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* log
 }
 
 
-int ejecutar_instruccion(char* linea, t_log* logger) {
-    if (!linea || !*linea) return -1;
+// SACAR LOS RETURN XQ ES UN VOID, solo ejecuta y chau,
+void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
+    // ================== 0) Validación y copia de trabajo ==================
+    if (linea_original == NULL) return -1;
 
+    // Duplico la línea porque la voy a modificar (poner '\0' para cortar tokens)
+    char* linea_trabajo = strdup(linea_original);
+    if (!linea_trabajo) return -1;
 
-    // Caso END (lo queremos reconocer tal cual lo pediste)
-    if (string_equals_ignore_case(work, "END")) {
-        int rc = ejecutar_end(logger);
-        free(work);
-        return (rc == 0) ? 1 : -1;  // 1 = fin del script
+    // Le saco espacios/saltos de línea sobrantes de ambos lados
+    string_trim(&linea_trabajo);
+    if (linea_trabajo[0] == '\0') { 
+        free(linea_trabajo); 
+        return 0; // línea vacía => no hace nada
     }
 
-    // WRITE necesita "el resto" como data -> n_split en 4 partes:
-    // WRITE <tag> <offset> <data...>
-    if (string_starts_with(work, "WRITE ") || string_starts_with(work, "write ")) {
-        char** p = string_n_split(work, 4, " ");
-        if (!p || !p[1] || !p[2] || !p[3]) { 
-            string_array_destroy(p); 
-            free(work); 
-            return -1; 
+    // Voy a ir avanzando con un cursor por la misma cadena
+    char* cursor = linea_trabajo;
+
+    // ================== 1) Tomar OPCODE (primer token hasta el primer espacio) ==================
+    // Saltear espacios iniciales (por si quedó alguno)
+    while (*cursor == ' ' || *cursor == '\t') cursor++;
+
+    // Inicio del opcode
+    char* inicio_opcode = cursor;
+
+    // Avanzo hasta espacio o fin de línea
+    while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+
+    // Ahora cursor está parado en espacio o fin. Corto el opcode poniendo '\0'
+    char caracter_guardado = *cursor;
+    *cursor = '\0';
+    char* opcode = inicio_opcode;
+
+    // Si había un espacio, avanzo el cursor para que quede en el próximo token
+    if (caracter_guardado != '\0') cursor++;
+
+    // ================== 2) RAMAS POR OPCODE ==================
+    // Nota: para comparar ignorando mayúsculas, uso string_equals_ignore_case(op1, op2).
+
+    // ---------- END (sin argumentos) ----------
+    if (string_equals_ignore_case(opcode, "END")) {
+        // Si hay algo más que basura, igual lo ignoramos; el enunciado marca que termina.
+        ejecutar_end();
+        free(linea_trabajo);
+        return 1; // fin de script
+    }
+
+    // ---------- CREATE <FILE:TAG> ----------
+    if (string_equals_ignore_case(opcode, "CREATE")) {
+        // Tomo el siguiente token como FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin = *cursor;
+        *cursor = '\0'; // token listo en inicio_filetag
+
+        // PARTO FILE:TAG sin usar char**: busco el ':'
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo);
+            return -1; // formato inválido
         }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
 
-        const char* tag   = p[1];
-        int         off   = atoi(p[2]);
-        const char* data  = p[3];   // resto de la línea (puede tener espacios)
+        // TODO: acá llamá a tu Storage para crear el tag
+        storage_create(nombre_archivo, nombre_tag, query_id);
 
-        int rc = ejecutar_write(tag, off, data, logger);
-        string_array_destroy(p);
-        free(work);
-        return (rc == 0) ? 0 : -1;
-    }
-
-    // Resto de instrucciones: split "normal" por espacios
-    char** t = string_split(work, " ");
-    if (!t || !t[0]) { string_array_destroy(t); free(work); return -1; }
-
-    int rc = 0;
-
-    if (string_equals_ignore_case(t[0], "CREATE")) {
-        if (!t[1]) rc = -1;
-        else rc = ejecutar_create(t[1], logger);
-    }
-    else if (string_equals_ignore_case(t[0], "TRUNCATE")) {
-        if (!t[1] || !t[2]) rc = -1;
-        else rc = ejecutar_truncate(t[1], atoi(t[2]), logger);
-    }
-    else if (string_equals_ignore_case(t[0], "FLUSH")) {
-        // soporta "FLUSH" y "FLUSH <tag>"
-        const char* opt_tag = t[1] ? t[1] : NULL;
-        rc = ejecutar_flush(opt_tag, logger);
-    }
-    else if (string_equals_ignore_case(t[0], "COMMIT")) {
-        if (!t[1]) rc = -1;
-        else rc = ejecutar_commit(t[1], logger);
-    }
-    else if (string_equals_ignore_case(t[0], "READ")) {
-        if (!t[1] || !t[2] || !t[3]) rc = -1;
-        else rc = ejecutar_read(t[1], atoi(t[2]), atoi(t[3]), logger);
-    }
-    else if (string_equals_ignore_case(t[0], "TAG")) {
-        if (!t[1] || !t[2]) rc = -1;
-        else rc = ejecutar_tag(t[1], t[2], logger);
-    }
-    else if (string_equals_ignore_case(t[0], "DELETE")) {
-        if (!t[1]) rc = -1;
-        else rc = ejecutar_delete(t[1], logger);
-    }
-    else {
-        log_error(logger, "Instrucción desconocida: %s", t[0]);
-        rc = -1;
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        free(linea_trabajo);
+        return 0;
     }
 
-    string_array_destroy(t);
-    free(work);
-    return (rc == 0) ? 0 : -1;
+    // ---------- TRUNCATE <FILE:TAG> <TAM> ----------
+    if (string_equals_ignore_case(opcode, "TRUNCATE")) {
+        // 1er arg: FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo); return -1;
+        }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
+
+        if (guarda_fin1 != '\0') cursor++; // paso al posible 2do arg
+
+        // 2do arg: TAM (entero)
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_tam = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin2 = *cursor; *cursor = '\0';
+
+        // validar entero (solo dígitos con opcional +/-)
+        char* puntero_num = inicio_tam;
+        if (*puntero_num == '+' || *puntero_num == '-') puntero_num++;
+        if (*puntero_num == '\0') { free(linea_trabajo); return -1; }
+        for (char* c = puntero_num; *c; c++) if (!isdigit((unsigned char)*c)) { free(linea_trabajo); return -1; }
+        int nuevo_tamanio = atoi(inicio_tam);
+
+        // Si tu consigna exige múltiplo de block_size, validalo acá:
+        // if (block_size > 0 && (nuevo_tamanio % block_size) != 0) { free(linea_trabajo); return -1; }
+
+        // TODO: storage_truncate(nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- WRITE <FILE:TAG> <BASE> <CONTENIDO...> ----------
+    if (string_equals_ignore_case(opcode, "WRITE")) {
+        // FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo); return -1;
+        }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
+
+        if (guarda_fin1 != '\0') cursor++;
+
+        // BASE (entero)
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_base = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin2 = *cursor; *cursor = '\0';
+
+        char* puntero_num = inicio_base;
+        if (*puntero_num == '+' || *puntero_num == '-') puntero_num++;
+        if (*puntero_num == '\0') { free(linea_trabajo); return -1; }
+        for (char* c = puntero_num; *c; c++) if (!isdigit((unsigned char)*c)) { free(linea_trabajo); return -1; }
+        int base_direccion = atoi(inicio_base);
+
+        if (guarda_fin2 != '\0') cursor++;
+
+        // CONTENIDO (todo el resto de la línea, permitiendo espacios)
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* contenido = cursor;
+
+        // "rtrim" a mano: le saco espacios/saltos al final del contenido
+        size_t largo_contenido = strlen(contenido);
+        while (largo_contenido > 0) {
+            char ultimo = contenido[largo_contenido - 1];
+            if (ultimo == ' ' || ultimo == '\t' || ultimo == '\n' || ultimo == '\r')
+                contenido[--largo_contenido] = '\0';
+            else break;
+        }
+        if (contenido[0] == '\0') { free(linea_trabajo); return -1; }
+
+        // TODO: MMU + escritura (y retardo por cada página tocada)
+        // memoria_write(nombre_archivo, nombre_tag, base_direccion, contenido, query_id);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- READ <FILE:TAG> <BASE> <TAM> ----------
+    if (string_equals_ignore_case(opcode, "READ")) {
+        // FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo); return -1;
+        }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
+
+        if (guarda_fin1 != '\0') cursor++;
+
+        // BASE
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_base = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin2 = *cursor; *cursor = '\0';
+
+        char* puntero_num_base = inicio_base;
+        if (*puntero_num_base == '+' || *puntero_num_base == '-') puntero_num_base++;
+        if (*puntero_num_base == '\0') { free(linea_trabajo); return -1; }
+        for (char* c = puntero_num_base; *c; c++) if (!isdigit((unsigned char)*c)) { free(linea_trabajo); return -1; }
+        int base_direccion = atoi(inicio_base);
+
+        if (guarda_fin2 != '\0') cursor++;
+
+        // TAM
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_tam = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin3 = *cursor; *cursor = '\0';
+
+        char* puntero_num_tam = inicio_tam;
+        if (*puntero_num_tam == '+' || *puntero_num_tam == '-') puntero_num_tam++;
+        if (*puntero_num_tam == '\0') { free(linea_trabajo); return -1; }
+        for (char* c = puntero_num_tam; *c; c++) if (!isdigit((unsigned char)*c)) { free(linea_trabajo); return -1; }
+        int tamanio_lectura = atoi(inicio_tam);
+
+        // TODO: MMU + lectura (y retardo por cada página tocada)
+        // char* buffer_leido = NULL;
+        // memoria_read(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, query_id, &buffer_leido);
+        // enviar buffer_leido al Master si corresponde
+        // free(buffer_leido);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        (void)guarda_fin3;
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- TAG <SRC_FILE:TAG> <DST_FILE:TAG> ----------
+    if (string_equals_ignore_case(opcode, "TAG")) {
+        // SRC
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_src = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* c1 = strchr(inicio_src, ':');
+        if (!c1 || c1 == inicio_src || *(c1 + 1) == '\0') { free(linea_trabajo); return -1; }
+        *c1 = '\0';
+        char* src_file = inicio_src;
+        char* src_tag  = c1 + 1;
+
+        if (guarda_fin1 != '\0') cursor++;
+
+        // DST
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_dst = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin2 = *cursor; *cursor = '\0';
+
+        char* c2 = strchr(inicio_dst, ':');
+        if (!c2 || c2 == inicio_dst || *(c2 + 1) == '\0') { free(linea_trabajo); return -1; }
+        *c2 = '\0';
+        char* dst_file = inicio_dst;
+        char* dst_tag  = c2 + 1;
+
+        // TODO: storage_tag(src_file, src_tag, dst_file, dst_tag, query_id);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        (void)guarda_fin2;
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- COMMIT <FILE:TAG> ----------
+    if (string_equals_ignore_case(opcode, "COMMIT")) {
+        // FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo); return -1;
+        }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
+
+        // TODO: FLUSH implícito y luego commit en Storage
+        // memoria_flush(nombre_archivo, nombre_tag, query_id);
+        // storage_commit(nombre_archivo, nombre_tag, query_id);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        (void)guarda_fin1;
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- FLUSH <FILE:TAG> ----------
+    if (string_equals_ignore_case(opcode, "FLUSH")) {
+        // FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo); return -1;
+        }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
+
+        // TODO: memoria_flush(nombre_archivo, nombre_tag, query_id);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        (void)guarda_fin1;
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- DELETE <FILE:TAG> ----------
+    if (string_equals_ignore_case(opcode, "DELETE")) {
+        // FILE:TAG
+        while (*cursor == ' ' || *cursor == '\t') cursor++;
+        if (*cursor == '\0') { free(linea_trabajo); return -1; }
+        char* inicio_filetag = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t') cursor++;
+        char guarda_fin1 = *cursor; *cursor = '\0';
+
+        char* posicion_dos_puntos = strchr(inicio_filetag, ':');
+        if (!posicion_dos_puntos || posicion_dos_puntos == inicio_filetag || *(posicion_dos_puntos + 1) == '\0') {
+            free(linea_trabajo); return -1;
+        }
+        *posicion_dos_puntos = '\0';
+        char* nombre_archivo = inicio_filetag;
+        char* nombre_tag     = posicion_dos_puntos + 1;
+
+        // TODO: storage_delete(nombre_archivo, nombre_tag, query_id);
+
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        (void)guarda_fin1;
+        free(linea_trabajo);
+        return 0;
+    }
+
+    // ---------- Si no matcheó ningún opcode ----------
+    free(linea_trabajo);
+}
+
+
+// ======= ESTAS SON TODAS LAS INSTRUCCION Q HAY + ACLARACION DE A QUIEN AFECTA (memoria interna/storage) =======
+void ejecutar_end(){
+  
+}
+
+void storage_create(char* nombre_archivo, char* nombre_tag, int query_id){
+
+}
+
+void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id){
+
+}
+
+void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){
+
+}
+
+void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido){
+
+}
+
+void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, int query_id){
+
+}
+
+void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
+
+}
+
+void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id){
+
+}
+
+void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id){
+
 }

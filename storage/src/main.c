@@ -6,7 +6,10 @@
 #include <commons/config.h>
 #include <commons/log.h>
 
-extern bool fresh_start;
+bool fresh_start;
+int retardo_operacion;
+int retardo_aceso_bloque;
+char* punto_montaje;
 
 int main(int argc, char* argv[]) {
     saludar("storage");
@@ -19,18 +22,19 @@ int main(int argc, char* argv[]) {
     }
 
     char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+
     char* start = config_get_string_value(config, "FRESH_START");
-    if(strcmp(start, TRUE) == 0){
+    if(strcmp(start, "TRUE") == 0){
         fresh_start = true;
-    } else{
+    } else {
         fresh_start = false;
     }
     
-    char* punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
-    int retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
-    int retardo_aceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
+    punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
+    retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
+    retardo_aceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
     
-    
+    // ya leemos todo lo del archivo comun, falta lo del archivo superconfig y hashfile 
 
     return 0;
 }

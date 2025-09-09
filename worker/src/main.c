@@ -88,6 +88,6 @@ void leer_configuracion(t_config* config){
     path_queries = config_get_string_value(config, "PATH_QUERIES");
 }
 
-void cargar_estructura(){
+void cargar_estructuras(){
     dic_query_data = dictionary_create();
 }

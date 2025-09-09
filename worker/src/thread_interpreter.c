@@ -42,8 +42,8 @@ void* thread_interpreter(void* arg){
 
         int total = list_size(my_query->instrucciones);
         if (pc_inicial >= total) {
-            log_warn(logger, "PC %d fuera de rango (total=%d). Aviso fin.", pc_inicial, total);
-            avisar_fin_a_master(qid);
+            log_warning(logger, "PC %d fuera de rango (total=%d). Aviso fin.", pc_inicial, total);
+            //avisar_fin_a_master(qid);
             free(path);
             continue;
         }
@@ -51,15 +51,18 @@ void* thread_interpreter(void* arg){
         int error = 0;
 
         while (pc_inicial < total){
+
             /*
-            if (){
+            if (desalojo){
               code  
             }  
             */
 
             char* linea = list_get(my_query->instrucciones, pc_inicial);
 
+            ejecutar_instruccion(qid, linea, logger);
 
+            //falta hacer como 5 cositas de chequear desalojo
 
             pc_inicial++;
 

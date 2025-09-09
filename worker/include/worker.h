@@ -2,6 +2,7 @@
 #define WORKER_H
 
 #include <commons/log.h>
+#include <commons/collections/list.h>
 
 typedef struct {
     int qid;
@@ -9,12 +10,11 @@ typedef struct {
     int pc;
 } t_query;
 
-typedef struct worker{
+typedef struct{
     int qid;
     char* path;
     t_list* instrucciones;
 } t_query_data;
-
 
 void handshake_worker_storage(t_log* logger);
 void handshake_worker_master(t_log* logger, char* identificador);
@@ -23,11 +23,20 @@ t_query recibir_query(int socket_master);
 
 t_list* cargar_instrucciones(char* path_script, t_log* logger);
 
-void free_query_data(t_query_data* query);
-
 t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* logger);
 
-int ejecutar_instruccion(char* linea, t_log* logger);
+void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger);
+void ejecutar_end();
+void storage_create(char* nombre_archivo, char* nombre_tag, int query_id);
+void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id);
+void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id);
+void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido);
+void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, int query_id);
+void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id);
+void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id);
+void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id);
+
+void free_query_data(t_query_data* query);
+
 
 #endif
-
