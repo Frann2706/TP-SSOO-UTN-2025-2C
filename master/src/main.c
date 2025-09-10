@@ -4,11 +4,13 @@
 #include <protocolo.h>
 #include <stdlib.h>
 #include <commons/collections/queue.h>
+#include <commons/collections/dictionary.h>
 #include <commons/config.h>
 #include <commons/log.h>
 
 t_list* g_workers  = NULL;
-t_dictionary* g_qc_inbox = NULL;
+t_dictionary* g_qc_by_sock = NULL;
+t_dictionary* g_exec_by_worker = NULL;
 t_queue* g_ready_fifo;
 
 int main(int argc, char* argv[]) {
@@ -26,7 +28,8 @@ int main(int argc, char* argv[]) {
     int tiempo = config_get_int_value(config, "TIEMPO_AGING");
 
     g_workers  = list_create();
-    g_qc_inbox = list_create();
+    g_qc_by_sock = list_create();
+    g_ready_fifo = queue_create();
     
     iniciar_servidores(puerto, logger);
 

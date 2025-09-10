@@ -18,6 +18,7 @@
 /* Externs: las listas se DEFINEN en main.c */
 extern t_list* g_workers;    // lista de t_worker*
 extern t_dictionary* g_qc_by_sock;   // diccionario de t_qc_query*
+extern t_dictionary* g_exec_by_worker; //En duda, lo pruebo como diccionario aparte de worker
 extern t_queue* g_ready_fifo;
 
 
@@ -74,18 +75,22 @@ void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* log
     q->qc_sock   = qc_sock;
     q->path      = strdup(path);
     q->prioridad = prioridad;
-    q->query_id  = next_query_id++;
     q->pc        = 0;
 
     pthread_mutex_lock(&mutex_qc_inbox);
     if (!g_qc_by_sock) g_qc_by_sock = dictionary_create();
 
-    // clave = string del socket 
+    // 1) asignar ID dentro del lock (evita condiciones de carrera) es lo del valor autoincremental iniciado en 0
+    q->query_id  = next_query_id++;
+
+    // 2) clave = string del socket
     char keybuf[32];
     snprintf(keybuf, sizeof(keybuf), "%d", qc_sock);
-    char* key = strdup(keybuf);
+    char* key = strdup(keybuf);              // heap para la key
 
+    // 3) guardar en el diccionario
     dictionary_put(g_qc_by_sock, key, q);
+
     pthread_mutex_unlock(&mutex_qc_inbox);
 
     free(key); 
@@ -159,7 +164,7 @@ void intentar_despachar(t_log* logger) {
             t_qc_query* q = queue_pop(g_ready_fifo);
             if (!q) break;
 
-            enviar_ejecutar_query(w->sock, q->query_id, q->path, q->prioridad, q->pc, logger); // ME FALTA ESTA
+            //enviar_ejecutar_query(w->sock, q->query_id, q->path, q->prioridad, q->pc, logger);  ME FALTA ESTA (Santi chad estuve 1 hora viendo por que no compilaba)
             w->current_qid = q->query_id;
 
             log_info(logger, "## Se envia la Query %d al Worker %s", q->query_id, w->id);
