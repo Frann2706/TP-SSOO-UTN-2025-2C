@@ -27,7 +27,7 @@ extern char* algoritmo;
 extern char* path_queries;
 
 extern sem_t sem_execute;
-volatile sig_atomic_t flag_desalojo_atomico;
+extern volatile sig_atomic_t flag_desalojo_atomico;
 
 extern pthread_mutex_t mutex_query;
 
