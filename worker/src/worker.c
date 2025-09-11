@@ -32,10 +32,8 @@ void handshake_worker_storage(t_log* logger){
     t_list* lista = recibir_paquete(socket_storage);
     int* bloque = list_get(lista, 0);
     block_size = *bloque;
-    
-    free(bloque);
-    list_destroy_and_destroy_elements(lista, free);
 
+    list_destroy_and_destroy_elements(lista, free);
 }
 
 void handshake_worker_master(t_log* logger, char* identificador){
@@ -58,21 +56,22 @@ void handshake_worker_master(t_log* logger, char* identificador){
 }
 
 t_query recibir_query(int socket_master){
-    
     t_query aux_query;
 
     t_list* query_control = recibir_paquete(socket_master);
     int* aux_qid = list_get(query_control, 0);
-    aux_query.path_query = list_get(query_control, 1);
+    char* path_recibido = list_get(query_control, 1);
     int* aux_pc = list_get(query_control, 2);
-    aux_query.qid = *aux_qid;
-    aux_query.pc = *aux_pc;
 
-    free(aux_qid);
-    free(aux_pc);
+    aux_query.qid = *aux_qid;
+    aux_query.pc  = *aux_pc;
+    aux_query.path_query = strdup(path_recibido);  // <<-- COPIA PROPIA
+
+    // liberá SOLO la lista original
     list_destroy_and_destroy_elements(query_control, free);
     return aux_query;
 }
+
 
 t_list* cargar_instrucciones(char* path_script, t_log* logger) {
     FILE* archivo_pseudo = fopen(path_script, "r");
@@ -169,8 +168,7 @@ t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* log
 }
 
 
-// SACAR LOS RETURN XQ ES UN VOID, solo ejecuta y chau,
-void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc) {
+int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc) {
     // ================== 0) Validación y copia de trabajo ==================
     if (linea_original == NULL) return -1;
 
@@ -211,14 +209,19 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- END (sin argumentos) ----------
     if (string_equals_ignore_case(opcode, "END")) {
+
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
         // Si hay algo más que basura, igual lo ignoramos; el enunciado marca que termina.
-        ejecutar_end();
         free(linea_trabajo);
         return 1; // fin de script
     }
 
     // ---------- CREATE <FILE:TAG> ----------
     if (string_equals_ignore_case(opcode, "CREATE")) {
+
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+
         // Tomo el siguiente token como FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -248,6 +251,9 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- TRUNCATE <FILE:TAG> <TAM> ----------
     if (string_equals_ignore_case(opcode, "TRUNCATE")) {
+
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
         // 1er arg: FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -291,6 +297,9 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- WRITE <FILE:TAG> <BASE> <CONTENIDO...> ----------
     if (string_equals_ignore_case(opcode, "WRITE")) {
+
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+
         // FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -348,6 +357,9 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- READ <FILE:TAG> <BASE> <TAM> ----------
     if (string_equals_ignore_case(opcode, "READ")) {
+        
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
         // FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -407,7 +419,10 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- TAG <SRC_FILE:TAG> <DST_FILE:TAG> ----------
     if (string_equals_ignore_case(opcode, "TAG")) {
-        // SRC
+        
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
+        // SRC - ORIGEN
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
         char* inicio_src = cursor;
@@ -422,7 +437,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
         if (guarda_fin1 != '\0') cursor++;
 
-        // DST
+        // DST - DESTINO
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
         char* inicio_dst = cursor;
@@ -445,6 +460,9 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- COMMIT <FILE:TAG> ----------
     if (string_equals_ignore_case(opcode, "COMMIT")) {
+        
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
         // FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -472,6 +490,9 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- FLUSH <FILE:TAG> ----------
     if (string_equals_ignore_case(opcode, "FLUSH")) {
+        
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
         // FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -497,6 +518,9 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- DELETE <FILE:TAG> ----------
     if (string_equals_ignore_case(opcode, "DELETE")) {
+        
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc, opcode);
+        
         // FILE:TAG
         while (*cursor == ' ' || *cursor == '\t') cursor++;
         if (*cursor == '\0') { free(linea_trabajo); return -1; }
@@ -522,14 +546,11 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int
 
     // ---------- Si no matcheó ningún opcode ----------
     free(linea_trabajo);
+    return -1;
 }
 
 
 // ======= ESTAS SON TODAS LAS INSTRUCCION Q HAY + ACLARACION DE A QUIEN AFECTA (memoria interna/storage) =======
-void ejecutar_end(){
-  
-}
-
 void storage_create(char* nombre_archivo, char* nombre_tag, int query_id){
 
 }

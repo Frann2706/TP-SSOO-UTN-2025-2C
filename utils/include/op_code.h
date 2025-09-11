@@ -7,6 +7,7 @@ typedef enum {
     HANDSHAKE_MASTER,
     HANDSHAKE_STORAGE,
     HANDSHAKE_WORKER,
+    WTF_ERROR,
 
     // MASTER -> WORKER
     EJECUTAR_QUERY, // EJECUTAR QUERY + datos query
@@ -25,7 +26,7 @@ typedef enum {
     DESALOJO_RESPUESTA_OK, // Desalojo completa, se devuelve qid + pc (actualizar lista general)
     OP_WORKER_FIN_QUERY, // Lectura completada, FIN query, se devuelve qid + pc
     OP_WORKER_LECTURA, // Lectura estilo READ, se devuelve qid + ni idea que cosa
-
+    
 } op_code;
 
 #endif

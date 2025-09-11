@@ -11,6 +11,7 @@
 #include <thread_interpreter.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <semaphore.h>
 
 
 int socket_storage;
@@ -29,6 +30,8 @@ char* algoritmo;
 char* path_queries;
 
 t_dictionary* dic_query_data;
+
+sem_t sem_execute;
 
 void leer_configuracion(t_config* config);
 void cargar_estructuras();
@@ -90,4 +93,7 @@ void leer_configuracion(t_config* config){
 
 void cargar_estructuras(){
     dic_query_data = dictionary_create();
+
+
+    sem_init(&sem_execute, 0, 0);
 }

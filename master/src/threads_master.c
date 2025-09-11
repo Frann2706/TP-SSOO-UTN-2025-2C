@@ -82,6 +82,7 @@ void* atender_cliente(void* arg) {
 
         case OP_WORKER_FIN_QUERY: {} // ACA MARCAMOS EL WORKER LIBRE Y ?LIBERAMOS LA QUERY?(CREO)
 
+        case WTF_ERROR: {} // ACA LLEGA SI HAY UN ERROR AAAAAAAA (queda qid + pc)
 
         default:
             // Por ahora ignoramos otros opcodes (se agregarán con el planificador)

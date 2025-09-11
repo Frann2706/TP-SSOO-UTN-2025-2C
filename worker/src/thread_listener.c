@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdio.h>
+#include <signal.h>
 
 //Variables globales del MAIN
 extern int socket_storage;
@@ -22,9 +23,9 @@ extern char* path_queries;
 
 t_query query;
 
-sem_t sem_execute;
+extern sem_t sem_execute;
 
-bool flag_desalojo_atomico = false;
+volatile sig_atomic_t flag_desalojo_atomico = 0;
 
 extern pthread_mutex_t mutex_query;
 
@@ -36,27 +37,36 @@ void* master_escuchar(void* args){
 
         switch (cod_op){
 
-            case EJECUTAR_QUERY:{
+            case EJECUTAR_QUERY: {
                 log_info(logger, "A laburar papi");
+
+                // Resetear flag de desalojo al arrancar una query nueva
+                flag_desalojo_atomico = 0;
 
                 query = recibir_query(socket_master);
 
-                char path_query[256];
-                sprintf(path_query, "%s%s", path_queries, query.path_query);
-                
-                query.path_query = strdup(path_query);
+                // Armar path absoluto de forma segura
+                size_t need = strlen(path_queries) + strlen(query.path_query) + 1;
+                char* path_abs = malloc(need);
+                snprintf(path_abs, need, "%s%s", path_queries, query.path_query);
 
-                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query.qid , path_query);
+                // Reemplazar el path (liberando el viejo para evitar leak)
+                free(query.path_query);
+                query.path_query = path_abs;
+
+                //a chequear todo esto igual te digo 
+
+                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query.qid, query.path_query);
 
                 sem_post(&sem_execute);
-                
                 break;
             }
+
 
             case DESALOJO:{                
                 log_info(logger, "desalojandin ando");
                 
-                flag_desalojo_atomico = true;
+                flag_desalojo_atomico = 1;
 
                 break;
             }
@@ -64,7 +74,7 @@ void* master_escuchar(void* args){
             case DESALOJO_EXIT:{
                 log_info(logger, "desalojandin finiquitandin");
 
-                flag_desalojo_atomico = true;
+                flag_desalojo_atomico = 1;
 
                 break;
             }
