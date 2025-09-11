@@ -25,7 +25,7 @@ t_list* cargar_instrucciones(char* path_script, t_log* logger);
 
 t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* logger);
 
-void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger);
+void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc);
 void ejecutar_end();
 void storage_create(char* nombre_archivo, char* nombre_tag, int query_id);
 void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id);

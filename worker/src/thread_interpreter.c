@@ -6,6 +6,8 @@
 #include <commons/collections/list.h>
 #include <semaphore.h>
 #include <commons/string.h>
+#include <op_code.h>
+#include <protocolo.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,10 +15,19 @@
 #include <ctype.h>
 #include <unistd.h>
 
-
+extern int socket_storage;
+extern int socket_master;
+extern int block_size;
 extern t_log* logger;
+extern bool laburo;
+extern int tam_memoria;
+extern int retardo_memoria;
+extern char* algoritmo;
+extern char* path_queries;
 
 extern sem_t sem_execute;
+
+extern bool flag_desalojo_atomico;
 
 extern pthread_mutex_t mutex_query;
 
@@ -52,21 +63,67 @@ void* thread_interpreter(void* arg){
 
         while (pc_inicial < total){
 
-            /*
-            if (desalojo){
-              code  
+            if (flag_desalojo_atomico){
+
+                // Haces el flush IMPLICITO
+
+                log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
+                
+                t_paquete *p = malloc(sizeof(t_paquete));
+                p->codigo_operacion = DESALOJO_RESPUESTA_OK; // <- tu nuevo opcode
+                p->buffer = malloc(sizeof(t_buffer));
+                p->buffer->size = sizeof(int) * 2;
+                p->buffer->stream = malloc(p->buffer->size);
+                memcpy(p->buffer->stream, &qid, sizeof(int));
+                memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
+
+                int bytes = p->buffer->size + 2 * sizeof(int);
+                void *a_enviar = serializar_paquete(p, bytes);
+                send(socket_master, a_enviar, bytes, 0);
+
+                free(a_enviar);
+                eliminar_paquete(p);
+
+                log_info(logger, "DESALOJO PRE-EJECUCION");
+
+                flag_desalojo_atomico = false;
+                break;
             }  
-            */
 
             char* linea = list_get(my_query->instrucciones, pc_inicial);
 
-            ejecutar_instruccion(qid, linea, logger);
-
-            //falta hacer como 5 cositas de chequear desalojo
-
+            ejecutar_instruccion(qid, linea, logger, pc_inicial);
             pc_inicial++;
+            
+            if (flag_desalojo_atomico){
+
+                // Haces el flush IMPLICITO
+
+                log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
+                
+                t_paquete *p = malloc(sizeof(t_paquete));
+                p->codigo_operacion = DESALOJO_RESPUESTA_OK; // <- tu nuevo opcode
+                p->buffer = malloc(sizeof(t_buffer));
+                p->buffer->size = sizeof(int) * 2;
+                p->buffer->stream = malloc(p->buffer->size);
+                memcpy(p->buffer->stream, &qid, sizeof(int));
+                memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
+
+                int bytes = p->buffer->size + 2 * sizeof(int);
+                void *a_enviar = serializar_paquete(p, bytes);
+                send(socket_master, a_enviar, bytes, 0);
+
+                free(a_enviar);
+                eliminar_paquete(p);
+
+                log_info(logger, "DESALOJO POST-EJECUCION");
+
+                flag_desalojo_atomico = false;
+                break;
+            }       
 
         }
 
     }
+    return NULL;
 }

@@ -16,6 +16,7 @@ extern t_log* logger;
 extern t_dictionary* dic_query_data;
 
 pthread_mutex_t mutex_query_data = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
 
 void handshake_worker_storage(t_log* logger){
     int cod_op;
@@ -169,7 +170,7 @@ t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* log
 
 
 // SACAR LOS RETURN XQ ES UN VOID, solo ejecuta y chau,
-void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
+void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc) {
     // ================== 0) Validación y copia de trabajo ==================
     if (linea_original == NULL) return -1;
 
@@ -240,7 +241,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
         // TODO: acá llamá a tu Storage para crear el tag
         storage_create(nombre_archivo, nombre_tag, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         free(linea_trabajo);
         return 0;
     }
@@ -283,7 +284,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
 
         // TODO: storage_truncate(nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         free(linea_trabajo);
         return 0;
     }
@@ -340,7 +341,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
         // TODO: MMU + escritura (y retardo por cada página tocada)
         // memoria_write(nombre_archivo, nombre_tag, base_direccion, contenido, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         free(linea_trabajo);
         return 0;
     }
@@ -398,7 +399,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
         // enviar buffer_leido al Master si corresponde
         // free(buffer_leido);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin3;
         free(linea_trabajo);
         return 0;
@@ -416,8 +417,8 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
         char* c1 = strchr(inicio_src, ':');
         if (!c1 || c1 == inicio_src || *(c1 + 1) == '\0') { free(linea_trabajo); return -1; }
         *c1 = '\0';
-        char* src_file = inicio_src;
-        char* src_tag  = c1 + 1;
+        char* archivo_origen = inicio_src;
+        char* tag_origen  = c1 + 1;
 
         if (guarda_fin1 != '\0') cursor++;
 
@@ -431,12 +432,12 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
         char* c2 = strchr(inicio_dst, ':');
         if (!c2 || c2 == inicio_dst || *(c2 + 1) == '\0') { free(linea_trabajo); return -1; }
         *c2 = '\0';
-        char* dst_file = inicio_dst;
-        char* dst_tag  = c2 + 1;
+        char* archivo_destino = inicio_dst;
+        char* tag_destino  = c2 + 1;
 
-        // TODO: storage_tag(src_file, src_tag, dst_file, dst_tag, query_id);
+        // TODO: storage_tag(archivo_origen, tag_origen, archivo_destino, tag_destino, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin2;
         free(linea_trabajo);
         return 0;
@@ -463,7 +464,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
         // memoria_flush(nombre_archivo, nombre_tag, query_id);
         // storage_commit(nombre_archivo, nombre_tag, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin1;
         free(linea_trabajo);
         return 0;
@@ -488,7 +489,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
 
         // TODO: memoria_flush(nombre_archivo, nombre_tag, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin1;
         free(linea_trabajo);
         return 0;
@@ -513,7 +514,7 @@ void ejecutar_instruccion(int query_id, char* linea_original, t_log* logger) {
 
         // TODO: storage_delete(nombre_archivo, nombre_tag, query_id);
 
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea_original);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin1;
         free(linea_trabajo);
         return 0;

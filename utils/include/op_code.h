@@ -3,22 +3,28 @@
 
 typedef enum {
     
+    // GLOBALES
     HANDSHAKE_MASTER,
     HANDSHAKE_STORAGE,
     HANDSHAKE_WORKER,
 
-  
-    EJECUTAR_QUERY,
-    DESALOJO_EXIT,
-    DESALOJO,
+    // MASTER -> WORKER
+    EJECUTAR_QUERY, // EJECUTAR QUERY + datos query
+    DESALOJO_EXIT, // (Temp) EN CASO DE DESCONEXION DE QUERY, DESALOJO_EXIT + datos
+    DESALOJO, // DESALOJO + qid
 
 
-    OP_PATH_PRIORIDAD,
-    MENSAJE,
-    LECTURA_QUERY,
-    FIN_QUERY,
-    OP_WORKER_FIN_QUERY,
-    OP_WORKER_LECTURA    
+    // QUERY_CONTROL -> MASTER
+    OP_PATH_PRIORIDAD, // Path + Prioridad del query control
+    MENSAJE, // Ni idea
+    LECTURA_QUERY, // Lectura recibida de Master, ni idea que datos tiene
+    FIN_QUERY, // FIN Query
+    
+
+    // WORKER -> MASTER
+    DESALOJO_RESPUESTA_OK, // Desalojo completa, se devuelve qid + pc (actualizar lista general)
+    OP_WORKER_FIN_QUERY, // Lectura completada, FIN query, se devuelve qid + pc
+    OP_WORKER_LECTURA, // Lectura estilo READ, se devuelve qid + ni idea que cosa
 
 } op_code;
 

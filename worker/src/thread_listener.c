@@ -24,7 +24,9 @@ t_query query;
 
 sem_t sem_execute;
 
-pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
+bool flag_desalojo_atomico = false;
+
+extern pthread_mutex_t mutex_query;
 
 void* master_escuchar(void* args){
 
@@ -51,16 +53,18 @@ void* master_escuchar(void* args){
                 break;
             }
 
-            case DESALOJO:{
-                
+            case DESALOJO:{                
                 log_info(logger, "desalojandin ando");
+                
+                flag_desalojo_atomico = true;
 
                 break;
             }
 
             case DESALOJO_EXIT:{
-
                 log_info(logger, "desalojandin finiquitandin");
+
+                flag_desalojo_atomico = true;
 
                 break;
             }
