@@ -1,10 +1,11 @@
-#include "threads_st.h"
+#include <threads_st.h>
 #include <storage.h>
 #include <socket_utils.h>
 #include <commons/log.h>
 #include <stdlib.h>
 #include <string.h>
 #include <protocolo.h>
+#include "handlers.h"
 
 //acepta conexiones, inicia un hilo por cliente
 extern t_log* logger;
@@ -43,14 +44,30 @@ void* atender_cliente(void* args) {
 
         switch (cod_op) {
             
-            case OP_CREATE:      
-            case OP_TRUNCATE:    
-            case OP_TAG:         
-            case OP_COMMIT:      
+            case OP_CREATE:  
+                handle_create(socket_cliente, logger);
+                break;   
+            case OP_TRUNCATE:   
+                handle_truncate(socket_cliente, logger);
+                break; 
+            case OP_TAG:    
+                handle_tag(socket_cliente, logger);
+                break;     
+            case OP_COMMIT: 
+                handle_commit(socket_cliente, logger);
+                break;     
             case OP_READ_BLOCK:  
+                handle_read_block(socket_cliente, logger);
+                break;
             case OP_WRITE_BLOCK: 
+                handle_write_block(socket_cliente, logger);
+                break;
             case OP_DELETE:
+                handle_delete(socket_cliente, logger);
+                break;
             case HANDSHAKE_STORAGE: 
+                handle_handshake_storage(socket_cliente, logger);
+                break;
             
             default:{
                 log_warning(logger, "Código no manejado: %d", cod_op);

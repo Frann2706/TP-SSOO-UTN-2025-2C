@@ -112,9 +112,13 @@ void *serializar_paquete(t_paquete *paquete, int bytes)
 
 void eliminar_paquete(t_paquete *paquete)
 {
-	free(paquete->buffer->stream);
-	free(paquete->buffer);
-	free(paquete);
+    if (paquete == NULL) return;
+    if (paquete->buffer != NULL) {
+        if (paquete->buffer->stream != NULL)
+            free(paquete->buffer->stream);
+        free(paquete->buffer);
+    }
+    free(paquete);
 }
 
 void liberar_conexion(int socket_cliente)
