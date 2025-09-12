@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
     log_info(logger,"## Conexión al Master exitosa. IP: %s, Puerto: %d",ip_master,puerto_master);
 
     log_info(logger,"## Solicitud de ejecución de Query: %s, prioridad: %d",path,prioridad);
-    enviar_path_y_prioridad(socket_master,path,prioridad);
+    enviar_path_y_prioridad(socket_master, path, prioridad);
     
     while (1){
         int cod_op = recibir_operacion(socket_master, logger);

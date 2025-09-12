@@ -26,6 +26,8 @@ extern sem_t sem_query_ready;
 
 pthread_mutex_t mutex_workers  = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_qc_inbox = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
+
 int next_query_id   = 0;
 
 /* ========= Registro / limpieza ========= */
@@ -96,7 +98,9 @@ void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* log
         "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprogramación %d",
         q->path, q->prioridad, q->query_id, nmulti);
 
-    //queue_push(g_ready_fifo, q); Por ahora hace que worker termine de una
+    pthread_mutex_lock(&mutex_ready);
+    queue_push(g_ready_fifo, q); 
+    pthread_mutex_unlock(&mutex_ready);
     sem_post(&sem_query_ready);
 }
 
@@ -207,12 +211,8 @@ void intentar_despachar(t_log* logger) {
             t_qc_query* q = queue_pop(g_ready_fifo);
             if (!q) break;
 
-            
-
             // Enviar a ejecutar: [QID][PATH][PC]
-            enviar_ejecutar_query(w->sock, q->query_id, q->path, q->pc);
-
-            
+            enviar_ejecutar_query(w->sock, q->query_id, q->path, q->pc);            
 
             // Marcar worker ocupado con esa query
             w->current_qid = q->query_id;

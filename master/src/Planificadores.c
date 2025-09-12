@@ -64,8 +64,11 @@ void* planificador(void* args){
 
         }
 
-        }
-//}
+}
+
+
+
+
 
 
 
