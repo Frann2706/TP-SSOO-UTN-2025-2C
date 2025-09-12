@@ -17,9 +17,11 @@
 #include <errno.h>
 
 extern t_log*        logger;
+
 extern t_list*       g_workers;         // lista de (t_worker*)
 extern t_queue*      g_ready_fifo;      // cola READY
 extern t_dictionary* g_exec_by_worker;  // key "<sock>", val (t_qc_query*)
+
 extern pthread_mutex_t mutex_workers;
 extern pthread_mutex_t mutex_qc_inbox;
 sem_t sem_worker_libre;

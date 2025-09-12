@@ -8,6 +8,7 @@
         "config.h": "c",
         "threads_master.h": "c",
         "op_code.h": "c",
-        "planificadores.h": "c"
+        "planificadores.h": "c",
+        "dictionary.h": "c"
     }
 }
