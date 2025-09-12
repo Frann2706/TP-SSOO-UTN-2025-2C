@@ -4,6 +4,10 @@
         "socket_utils.h": "c",
         "list.h": "c",
         "pthread.h": "c",
-        "log.h": "c"
+        "log.h": "c",
+        "config.h": "c",
+        "threads_master.h": "c",
+        "op_code.h": "c",
+        "planificadores.h": "c"
     }
 }

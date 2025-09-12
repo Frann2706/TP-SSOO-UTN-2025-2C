@@ -16,10 +16,6 @@
 
 /* ========= Handler por cliente ========= */
 
-typedef struct {
-    int   socket_cliente;
-    t_log* logger;
-} t_args_cliente;
 
 void* atender_cliente(void* arg) {
     t_args_cliente* a = (t_args_cliente*)arg;
@@ -56,6 +52,7 @@ void* atender_cliente(void* arg) {
         /* ---- QUERY CONTROL: llegada de path y prioridad ---- */
         case OP_PATH_PRIORIDAD: {
             rol = 2;
+           
 
             t_list* items = recibir_paquete(sock);
             if (!items || list_size(items) < 2) {
@@ -64,25 +61,26 @@ void* atender_cliente(void* arg) {
                 break;
             }
 
-            char* path_in = list_get(items, 0);   // viene heap; tiene '\0'
-            void* prio_in = list_get(items, 1);   // 4 bytes con el int
+            char* path_in = list_get(items, 0);   // heap; con '\0'
+            int*  prio_in = list_get(items, 1);   // heap; sizeof(int)
 
-            int prioridad = 0;
-            memcpy(&prioridad, prio_in, sizeof(int)); // seguro si el emisor puso sizeof(int)
+            int prioridad = (prio_in ? *prio_in : 0);
+            if (prioridad < 0) prioridad = 0;     // por las dudas
 
-            // registrar_qc_query hace strdup(path), así que podemos destruir el paquete
             registrar_qc_query(sock, path_in, prioridad, logger);
 
-            // Limpieza de los items del paquete (utils/commons)
+            // liberar items (NO liberes path_in ni prio_in aparte; ya los libera esta función)
             list_destroy_and_destroy_elements(items, free);
             break;
         }
+
 
         case OP_WORKER_LECTURA: {} // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
 
         case OP_WORKER_FIN_QUERY: {} // ACA MARCAMOS EL WORKER LIBRE Y ?LIBERAMOS LA QUERY?(CREO)
 
         case WTF_ERROR: {} // ACA LLEGA SI HAY UN ERROR AAAAAAAA (queda qid + pc)
+
 
         default:
             // Por ahora ignoramos otros opcodes (se agregarán con el planificador)

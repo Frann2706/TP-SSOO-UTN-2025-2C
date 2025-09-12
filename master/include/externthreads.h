@@ -1,5 +1,5 @@
-#ifndef externthreads
-#define externthreads
+#ifndef EXTERNTHREADS_H
+#define EXTERNTHREADS_H
 
 #include <commons/log.h>
 
@@ -14,6 +14,7 @@ int cantidad_workers(void);
 t_qc_query* buscar_qc_por_sock(int qc_sock);
 t_qc_query* buscar_qc_por_id(int query_id);
 void intentar_despachar(t_log* logger);
+void enviar_ejecutar_query(int sock, int qid, char* path, int pc);
 
 
 #endif

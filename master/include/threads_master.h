@@ -1,5 +1,5 @@
-#ifndef threads_master
-#define threads_master
+#ifndef THREADS_MASTER_H
+#define THREADS_MASTER_H
 
 #include <commons/log.h>
 
@@ -16,6 +16,12 @@ typedef struct {
     int   query_id;   // autoincremental para logging
     int pc;
 } t_qc_query;
+
+typedef struct {
+    int   socket_cliente;
+    t_log* logger;
+} t_args_cliente;
+
 
 
 
