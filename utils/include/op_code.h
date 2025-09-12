@@ -26,6 +26,15 @@ typedef enum {
     DESALOJO_RESPUESTA_OK, // Desalojo completa, se devuelve qid + pc (actualizar lista general)
     OP_WORKER_FIN_QUERY, // Lectura completada, FIN query, se devuelve qid + pc
     OP_WORKER_LECTURA, // Lectura estilo READ, se devuelve qid + ni idea que cosa
+
+    // STORAGE 
+    OP_CREATE,
+    OP_TRUNCATE,
+    OP_TAG,
+    OP_COMMIT,
+    OP_READ_BLOCK,
+    OP_WRITE_BLOCK,
+    OP_DELETE
     
 } op_code;
 

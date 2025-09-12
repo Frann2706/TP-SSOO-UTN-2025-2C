@@ -2,6 +2,8 @@
     "files.associations": {
         "hello.h": "c",
         "socket_utils.h": "c",
-        "list.h": "c"
+        "list.h": "c",
+        "pthread.h": "c",
+        "log.h": "c"
     }
 }

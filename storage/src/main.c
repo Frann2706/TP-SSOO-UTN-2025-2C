@@ -10,6 +10,8 @@ bool fresh_start;
 int retardo_operacion;
 int retardo_aceso_bloque;
 char* punto_montaje;
+int fs_size;
+int block_size;
 
 int main(int argc, char* argv[]) {
     saludar("storage");
@@ -33,8 +35,19 @@ int main(int argc, char* argv[]) {
     punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
     retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
     retardo_aceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
+    char* path_super;
+    snprintf(path_super , sizeof(path_super ), "%s/superblock.cfg", punto_montaje);
+    t_config* super = leer_config(path_super,logger);
+    if (!super) {
+        log_error(logger, "No pude abrir %s", path_super);
+        free(path_super);
+        return false;
+    }
+    fs_size = config_get_int_value(super, "FS_SIZE");
+    block_size = config_get_int_value(super, "BLOCK_SIZE");
+
     
-    // ya leemos todo lo del archivo comun, falta lo del archivo superconfig y hashfile 
+    
 
     return 0;
 }
