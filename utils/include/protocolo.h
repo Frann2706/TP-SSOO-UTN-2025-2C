@@ -52,4 +52,18 @@ void liberar_conexion(int socket_cliente);
 
 void enviar_path_y_prioridad(int sock, char* path, int prioridad);
 
+
+
+
+///
+
+
+
+void cargar_int_buffer(t_buffer* buffer, int value);
+void cargar_string_buffer(t_buffer* buffer, const char* str);
+void agregar_a_paquete(t_paquete* paquete, const void* valor, int tamanio);
+int  enviar_paquete(t_paquete* paquete, int socket_cliente);
+
+
+
 #endif

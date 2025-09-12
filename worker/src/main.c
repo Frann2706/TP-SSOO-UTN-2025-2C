@@ -57,11 +57,11 @@ int main(int argc, char* argv[]) {
     leer_configuracion(config);
     cargar_estructuras();
 
-    //socket_storage = crear_conexion(ip_storage, puerto_storage);
+    socket_storage = crear_conexion(ip_storage, puerto_storage);
     socket_master = crear_conexion(ip_master, puerto_master);
 
     //aca envio nada y me devuelve el storage
-    //handshake_worker_storage(logger);
+    handshake_worker_storage(logger);
 
     //aca envio el id al master
     handshake_worker_master(logger, id);

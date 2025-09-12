@@ -5,25 +5,32 @@
 #include <stdlib.h>
 #include <commons/config.h>
 #include <commons/log.h>
+#include <threads.h>
+#include <threads_st.h>
+#include <handlers.h>
+#include <storage.h>
 
+t_log* logger;
 bool fresh_start;
 int retardo_operacion;
 int retardo_aceso_bloque;
 char* punto_montaje;
+int cant_bloques;
+
 int fs_size;
 int block_size;
 
 int main(int argc, char* argv[]) {
     saludar("storage");
 
-    t_log* logger = iniciar_logger("Storage.log", "STORAGE", LOG_LEVEL_INFO);
+    logger = iniciar_logger("Storage.log", "STORAGE", LOG_LEVEL_INFO);
     t_config* config = leer_config("confStorage.cfg", logger);
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
         return EXIT_FAILURE;
     }
 
-    char* puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    int puerto_escucha = config_get_int_value(config, "PUERTO_ESCUCHA");
 
     char* start = config_get_string_value(config, "FRESH_START");
     if(strcmp(start, "TRUE") == 0){
@@ -35,18 +42,25 @@ int main(int argc, char* argv[]) {
     punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
     retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
     retardo_aceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
-    char* path_super;
-    snprintf(path_super , sizeof(path_super ), "%s/superblock.cfg", punto_montaje);
+
+    char path_super[256];
+    log_info(logger, "a casa platita");
+
+    snprintf(path_super, sizeof(path_super), "%s/superblock.cfg", punto_montaje);
+
+    log_info(logger, "a casa platita");
     t_config* super = leer_config(path_super,logger);
     if (!super) {
         log_error(logger, "No pude abrir %s", path_super);
-        free(path_super);
-        return false;
+        return EXIT_FAILURE;  // o goto cleanup
     }
+
     fs_size = config_get_int_value(super, "FS_SIZE");
     block_size = config_get_int_value(super, "BLOCK_SIZE");
 
-    
+    cant_bloques = fs_size / block_size;
+
+    iniciar_servidor_storage(logger, puerto_escucha);
     
 
     return 0;

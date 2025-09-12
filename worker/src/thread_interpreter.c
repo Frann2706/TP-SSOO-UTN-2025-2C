@@ -48,6 +48,22 @@ void* thread_interpreter(void* arg){
         if (!my_query || !my_query->instrucciones) {
             log_error(logger, "No pude preparar Query %d (%s)", qid, path);
             free(path);
+
+            t_paquete *p = malloc(sizeof(t_paquete));
+            p->codigo_operacion = WTF_ERROR; // <- tu nuevo opcode
+            p->buffer = malloc(sizeof(t_buffer));
+            p->buffer->size = sizeof(int) * 2;
+            p->buffer->stream = malloc(p->buffer->size);
+            memcpy(p->buffer->stream, &qid, sizeof(int));
+            memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
+
+            int bytes = p->buffer->size + 2 * sizeof(int);
+            void *a_enviar = serializar_paquete(p, bytes);
+            send(socket_master, a_enviar, bytes, 0);
+
+            free(a_enviar);
+            eliminar_paquete(p);
+
             continue;
         }
 

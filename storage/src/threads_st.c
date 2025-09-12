@@ -1,11 +1,17 @@
-#include <threads_st.h>
+#include "threads_st.h"
 #include <storage.h>
 #include <socket_utils.h>
 #include <commons/log.h>
+#include <commons/string.h>
 #include <stdlib.h>
 #include <string.h>
 #include <protocolo.h>
-#include "handlers.h"
+#include <op_code.h>
+#include <handlers.h>
+#include <pthread.h>
+#include <semaphore.h>
+
+
 
 //acepta conexiones, inicia un hilo por cliente
 extern t_log* logger;

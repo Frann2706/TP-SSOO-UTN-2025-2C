@@ -167,7 +167,6 @@ t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* log
     return nuevo;
 }
 
-
 int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc) {
     // ================== 0) Validación y copia de trabajo ==================
     if (linea_original == NULL) return -1;

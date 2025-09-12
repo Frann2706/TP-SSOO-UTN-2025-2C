@@ -2,9 +2,17 @@
 #include <sys/socket.h>
 #include <stdlib.h>
 #include <string.h>
-#include "op_code.h"
+#include <op_code.h>
 #include <commons/collections/list.h>
 #include <protocolo.h>
+
+extern bool fresh_start;
+extern int retardo_operacion;
+extern int retardo_aceso_bloque;
+extern char* punto_montaje;
+
+extern int fs_size;
+//extern int block_size;
 
 void handle_create(int socket_cliente, t_log* logger){
     log_info(logger, "Recibi OP_CREATE de un cliente");
@@ -59,8 +67,8 @@ void handle_handshake_storage(int socket_cliente, t_log* logger) {
     log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
 
     // Responder handshake simple (envía solo el código)
-    int cod_op = HANDSHAKE_WORKER;
-    send(socket_cliente, &cod_op, sizeof(int), 0);
+    // int cod_op = HANDSHAKE_WORKER;
+    // send(socket_cliente, &cod_op, sizeof(int), 0);
 
     // Enviar block_size como paquete
     int block_size = 4096; // o el valor real de config
@@ -73,5 +81,5 @@ void handle_handshake_storage(int socket_cliente, t_log* logger) {
 
     enviar_paquete(paquete, socket_cliente);
 
-    destruir_paquete(paquete);
+    eliminar_paquete(paquete);
 }

@@ -148,3 +148,76 @@ void enviar_path_y_prioridad(int sock, char* path, int prioridad) {
     send(sock, ser, total, 0);
     free(ser); eliminar_paquete(p);
 }
+
+
+// ======= AGARREN ESTAS FUNCIONES SON UNAS PINZAS DE CIRUGIA =======
+void cargar_int_buffer(t_buffer* buffer, int value) {
+    if (!buffer) return;
+
+    int item_size = (int)sizeof(int);
+    int old_size  = buffer->size;
+    int new_size  = old_size + sizeof(int) + item_size; // [len][data]
+
+    buffer->stream = realloc(buffer->stream, new_size);
+
+    // escribir tamaño del ítem
+    memcpy((char*)buffer->stream + old_size, &item_size, sizeof(int));
+    // escribir datos del ítem
+    memcpy((char*)buffer->stream + old_size + sizeof(int), &value, item_size);
+
+    buffer->size = new_size;
+}
+
+void cargar_string_buffer(t_buffer* buffer, const char* str) {
+    if (!buffer || !str) return;
+
+    int item_size = (int)strlen(str) + 1; // con '\0'
+    int old_size  = buffer->size;
+    int new_size  = old_size + sizeof(int) + item_size;
+
+    buffer->stream = realloc(buffer->stream, new_size);
+
+    memcpy((char*)buffer->stream + old_size, &item_size, sizeof(int));
+    memcpy((char*)buffer->stream + old_size + sizeof(int), str, item_size);
+
+    buffer->size = new_size;
+}
+
+// Versión genérica: agrega cualquier blob al paquete
+void agregar_a_paquete(t_paquete* paquete, const void* valor, int tamanio) {
+    if (!paquete || !paquete->buffer || !valor || tamanio < 0) return;
+
+    int old_size = paquete->buffer->size;
+    int new_size = old_size + sizeof(int) + tamanio;
+
+    paquete->buffer->stream = realloc(paquete->buffer->stream, new_size);
+
+    memcpy((char*)paquete->buffer->stream + old_size, &tamanio, sizeof(int));
+    memcpy((char*)paquete->buffer->stream + old_size + sizeof(int), valor, tamanio);
+
+    paquete->buffer->size = new_size;
+}
+
+// Envía [op_code][buffer_size][buffer_stream]
+// Devuelve bytes enviados o -1 en error
+int enviar_paquete(t_paquete* paquete, int socket_cliente) {
+    if (!paquete || !paquete->buffer) return -1;
+
+    int bytes = paquete->buffer->size + 2 * (int)sizeof(int);
+    void* a_enviar = serializar_paquete(paquete, bytes);
+    if (!a_enviar) return -1;
+
+    // loop para evitar short writes
+    int total = 0;
+    while (total < bytes) {
+        int sent = send(socket_cliente, (char*)a_enviar + total, bytes - total, 0);
+        if (sent <= 0) { // error o peer cerrado
+            free(a_enviar);
+            return -1;
+        }
+        total += sent;
+    }
+
+    free(a_enviar);
+    return total;
+}
