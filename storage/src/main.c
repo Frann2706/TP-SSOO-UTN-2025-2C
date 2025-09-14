@@ -15,7 +15,7 @@ bool fresh_start;
 int retardo_operacion;
 int retardo_aceso_bloque;
 char* punto_montaje;
-int cant_bloques;
+
 
 int fs_size;
 int block_size;
@@ -58,9 +58,17 @@ int main(int argc, char* argv[]) {
     fs_size = config_get_int_value(super, "FS_SIZE");
     block_size = config_get_int_value(super, "BLOCK_SIZE");
 
-    cant_bloques = fs_size / block_size;
+    //cant_bloques = fs_size / block_size;
+
+    //Aca se debería setear el file system
+    int numero = setear_o_usar_fs(logger, punto_montaje, fresh_start, fs_size, block_size);
+    if(numero != 0){
+        log_info(logger, "QUE PASO Q NO SE HIZO EL FILE SYSTEM");
+    }
+
 
     iniciar_servidor_storage(logger, puerto_escucha);
+
     
 
     return 0;
