@@ -1,5 +1,5 @@
-#include "threads_master.h"
-#include "externthreads.h"
+#include <threads_master.h>
+#include <externthreads.h>
 #include <Planificadores.h>
 #include "externplani.h"
 #include <op_code.h>

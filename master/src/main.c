@@ -23,6 +23,19 @@ char* algoritmo;
 int tiempo;
 
 int main(int argc, char* argv[]) {
+    /*
+    // Buenas gente leyendo esto, esto es para dsps en el futuro tengamos lo de la config y bla bla bla, bueno, ya lo tenemos hecho (estoy aburrido y no quiero codear solo)
+    if (argc != 2) {
+        printf("Uso: %s [archivo_config]", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    char* config_path = argv[1];
+    char* DEFAULT_CONFIG_DIR  = "./configsMASTER/";
+    char ruta_completa[256];
+    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s", DEFAULT_CONFIG_DIR, config_path);
+    */
+
     logger = iniciar_logger("Master.log", "MASTER", LOG_LEVEL_INFO);
     t_config* config = leer_config("confMaster.cfg", logger);
     if (!config) {

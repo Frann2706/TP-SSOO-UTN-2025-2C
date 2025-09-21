@@ -91,8 +91,10 @@ void* atender_cliente(void* arg) {
             
             
             
-            
-            case OP_WORKER_LECTURA: {} // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
+            // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
+            case OP_WORKER_LECTURA: {
+
+            } 
 
             
             
@@ -103,7 +105,7 @@ void* atender_cliente(void* arg) {
             
             
             
-            
+            // ACA MARCAMOS EL WORKER LIBRE Y LIBERAMOS LA QUERY
             case OP_WORKER_FIN_QUERY: {
                 // Worker -> Master: [ qid(int), pc(int) ]
                 t_list* items = recibir_paquete(sock);
@@ -115,7 +117,10 @@ void* atender_cliente(void* arg) {
                     if (g_workers) {
                         for (int i = 0; i < list_size(g_workers); ++i) {
                             t_worker* w = list_get(g_workers, i);
-                            if (w && w->sock == sock) { w->current_qid = -1; break; }
+                            if (w && w->sock == sock) { 
+                                w->current_qid = -1; 
+                                break; 
+                            }
                         }
                     }
                     pthread_mutex_unlock(&mutex_workers);
@@ -171,7 +176,10 @@ void* atender_cliente(void* arg) {
                 if (g_workers) {
                     for (int i = 0; i < list_size(g_workers); ++i) {
                         t_worker* w = list_get(g_workers, i);
-                        if (w && w->sock == sock) { w->current_qid = -1; break; }
+                        if (w && w->sock == sock) { 
+                            w->current_qid = -1; 
+                            break; 
+                        }
                     }
                 }
                 pthread_mutex_unlock(&mutex_workers);
@@ -183,74 +191,84 @@ void* atender_cliente(void* arg) {
                     char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
                     t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
                     pthread_mutex_unlock(&mutex_qc_inbox);
-                    if (gone) { free(gone->path); free(gone); }
+                    if (gone) { 
+                        free(gone->path); 
+                        free(gone); 
+                    }
                 }
 
                 list_destroy_and_destroy_elements(items, free);
                 break;
-        } // ACA MARCAMOS EL WORKER LIBRE Y ?LIBERAMOS LA QUERY?(CREO)
-
-            case WTF_ERROR: {
-    // Worker -> Master: [ qid(int), pc(int) ]
-    t_list* items = recibir_paquete(sock);
-    if (!items || list_size(items) < 2) {
-        if (items) list_destroy_and_destroy_elements(items, free);
-        log_error(logger, "WTF_ERROR invalido desde worker %d", sock);
-
-        // igual marcamos el worker libre para no quedar colgados
-        pthread_mutex_lock(&mutex_workers);
-        if (g_workers) {
-            for (int i = 0; i < list_size(g_workers); ++i) {
-                t_worker* w = list_get(g_workers, i);
-                if (w && w->sock == sock) { w->current_qid = -1; break; }
             }
-        }
-        pthread_mutex_unlock(&mutex_workers);
-        sem_post(&sem_worker_libre);
-        break;
-    }
 
-    int* pqid = list_get(items, 0);
-    int* ppc  = list_get(items, 1);
-    int qid = pqid ? *pqid : -1;
-    int pc  = ppc  ? *ppc  : 0;
+            // ACA LLEGA SI HAY UN ERROR AAAAAAAA (queda qid + pc)
+            case WTF_ERROR: {
+                // Worker -> Master: [ qid(int), pc(int) ]
+                t_list* items = recibir_paquete(sock);
+                if (!items || list_size(items) < 2) {
+                    if (items) list_destroy_and_destroy_elements(items, free);
+                    log_error(logger, "WTF_ERROR invalido desde worker %d", sock);
 
-    // 1) obtener la query por qid y actualizar PC (NO se libera ni finaliza)
-    t_qc_query* q = buscar_qc_por_id(qid);
-    if (q) q->pc = pc;
-    else   log_warning(logger, "WTF_ERROR: qid=%d no encontrado; no se reencola", qid);
+                        // igual marcamos el worker libre para no quedar colgados
+                    pthread_mutex_lock(&mutex_workers);
+                    if (g_workers) {
+                        for (int i = 0; i < list_size(g_workers); ++i) {
+                            t_worker* w = list_get(g_workers, i);
+                            if (w && w->sock == sock) {
+                                w->current_qid = -1;
+                                break; 
+                            }
+                        }
+                    }
+                    pthread_mutex_unlock(&mutex_workers);
+                    sem_post(&sem_worker_libre);
+                    break;
+                }
 
-    // 2) sacar el entry de ejecución worker->query (el worker deja de ejecutar)
-    pthread_mutex_lock(&mutex_qc_inbox);
-    if (g_exec_by_worker) {
-        char kexec[32]; snprintf(kexec, sizeof kexec, "%d", sock);
-        dictionary_remove(g_exec_by_worker, kexec); // no libera q
-    }
-    pthread_mutex_unlock(&mutex_qc_inbox);
+                int* pqid = list_get(items, 0);
+                int* ppc  = list_get(items, 1);
+                int qid = pqid ? *pqid : -1;
+                int pc  = ppc  ? *ppc  : 0;
 
-    // 3) marcar el worker como libre y habilitar al planificador
-    pthread_mutex_lock(&mutex_workers);
-    if (g_workers) {
-        for (int i = 0; i < list_size(g_workers); ++i) {
-            t_worker* w = list_get(g_workers, i);
-            if (w && w->sock == sock) { w->current_qid = -1; break; }
-        }
-    }
-    pthread_mutex_unlock(&mutex_workers);
-    sem_post(&sem_worker_libre);
+                // 1) obtener la query por qid y actualizar PC (NO se libera ni finaliza)
+                t_qc_query* q = buscar_qc_por_id(qid);
+                if (q) q->pc = pc;
+                else   log_warning(logger, "WTF_ERROR: qid=%d no encontrado; no se reencola", qid);
 
-    // 4) re-encolar la query en READY (NO se toca g_qc_by_sock)
-    if (q) {
-        pthread_mutex_lock(&mutex_ready);
-        queue_push(g_ready_fifo, q);
-        pthread_mutex_unlock(&mutex_ready);
-        sem_post(&sem_query_ready);
-        log_info(logger, "## WTF_ERROR: qid=%d reencolada en READY con pc=%d", qid, pc);
-    }
+                // 2) sacar el entry de ejecución worker->query (el worker deja de ejecutar)
+                pthread_mutex_lock(&mutex_qc_inbox);
+                if (g_exec_by_worker) {
+                    char kexec[32]; snprintf(kexec, sizeof kexec, "%d", sock);
+                    dictionary_remove(g_exec_by_worker, kexec); // no libera q
+                }
+                pthread_mutex_unlock(&mutex_qc_inbox);
 
-    list_destroy_and_destroy_elements(items, free);
-    break;
-}// ACA LLEGA SI HAY UN ERROR AAAAAAAA (queda qid + pc)
+                // 3) marcar el worker como libre y habilitar al planificador
+                pthread_mutex_lock(&mutex_workers);
+                if (g_workers) {
+                    for (int i = 0; i < list_size(g_workers); ++i) {
+                        t_worker* w = list_get(g_workers, i);
+                        if (w && w->sock == sock) { 
+                            w->current_qid = -1; 
+                            break; 
+                        }
+                    }
+                }
+                pthread_mutex_unlock(&mutex_workers);
+                sem_post(&sem_worker_libre);
+
+                // 4) re-encolar la query en READY (NO se toca g_qc_by_sock)
+                if (q) {
+                    pthread_mutex_lock(&mutex_ready);
+                    queue_push(g_ready_fifo, q);
+                    pthread_mutex_unlock(&mutex_ready);
+                    sem_post(&sem_query_ready);
+                    log_info(logger, "## WTF_ERROR: qid=%d reencolada en READY con pc=%d", qid, pc);
+                }
+
+                list_destroy_and_destroy_elements(items, free);
+                break;
+            }
 
 
             default:{

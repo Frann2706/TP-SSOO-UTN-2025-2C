@@ -42,7 +42,7 @@ int cantidad_workers(void) {
 }
 
 
-void registrar_worker(int sock, const char* ident, t_log* logger) {
+void registrar_worker(int sock, char* ident, t_log* logger) {
     if (!g_workers) g_workers = list_create();
     t_worker* w = malloc(sizeof *w);
     w->sock = sock;
@@ -72,7 +72,7 @@ void quitar_worker_por_sock(int sock) {
 
 /* ========= QUERYS ========= */
 
-void registrar_qc_query(int qc_sock, const char* path, int prioridad, t_log* logger) {
+void registrar_qc_query(int qc_sock, char* path, int prioridad, t_log* logger) {
     t_qc_query* q = malloc(sizeof *q);
     q->qc_sock   = qc_sock;
     q->path      = strdup(path);
@@ -169,7 +169,7 @@ t_qc_query* buscar_qc_por_sock(int qc_sock) {
     t_list* keys = dictionary_keys(g_qc_by_sock);
     t_qc_query* res = NULL;
     for (int i = 0; i < list_size(keys); ++i) {
-        const char* k = list_get(keys, i);
+        char* k = list_get(keys, i);
         t_qc_query* q = dictionary_get(g_qc_by_sock, k);
         if (q && q->qc_sock == qc_sock) { res = q; break; }
     }
@@ -182,7 +182,7 @@ t_qc_query* buscar_qc_por_id(int query_id) {
     t_list* keys = dictionary_keys(g_qc_by_sock);
     t_qc_query* res = NULL;
     for (int i = 0; i < list_size(keys); ++i) {
-        const char* k = list_get(keys, i);
+        char* k = list_get(keys, i);
         t_qc_query* q = dictionary_get(g_qc_by_sock, k);
         if (q && q->query_id == query_id) { res = q; break; }
     }

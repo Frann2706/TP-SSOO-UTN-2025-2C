@@ -89,7 +89,6 @@ void* thread_interpreter(void* arg){
             continue;
         }
 
-
         int error = 0;
 
         while (pc_inicial < total){

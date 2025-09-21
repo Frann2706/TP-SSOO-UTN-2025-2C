@@ -168,7 +168,7 @@ void cargar_int_buffer(t_buffer* buffer, int value) {
     buffer->size = new_size;
 }
 
-void cargar_string_buffer(t_buffer* buffer, const char* str) {
+void cargar_string_buffer(t_buffer* buffer, char* str) {
     if (!buffer || !str) return;
 
     int item_size = (int)strlen(str) + 1; // con '\0'
@@ -184,7 +184,7 @@ void cargar_string_buffer(t_buffer* buffer, const char* str) {
 }
 
 // Versión genérica: agrega cualquier blob al paquete
-void agregar_a_paquete(t_paquete* paquete, const void* valor, int tamanio) {
+void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio) {
     if (!paquete || !paquete->buffer || !valor || tamanio < 0) return;
 
     int old_size = paquete->buffer->size;

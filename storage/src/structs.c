@@ -4,7 +4,7 @@
 #include <stdio.h>
 
 // Crea una metadata vacía para un File:Tag
-t_file_tag_metadata* t_file_tag_metadata_create(const char* file_name, const char* tag_name) {
+t_file_tag_metadata* t_file_tag_metadata_create(char* file_name, char* tag_name) {
     t_file_tag_metadata* m = malloc(sizeof(t_file_tag_metadata));
     strncpy(m->file_name, file_name, MAX_FILE_NAME);
     strncpy(m->tag_name, tag_name, MAX_TAG_NAME);
@@ -24,7 +24,7 @@ void t_file_tag_metadata_destroy(t_file_tag_metadata* m) {
 }
 
 // Guarda la metadata en un archivo (sobrescribe)
-int t_file_tag_metadata_save(const char* path, t_file_tag_metadata* m) {
+int t_file_tag_metadata_save(char* path, t_file_tag_metadata* m) {
     FILE* f = fopen(path, "w");
     if (!f) return -1;
     fprintf(f, "TAMANO=%u\n", m->size);
@@ -43,7 +43,7 @@ int t_file_tag_metadata_save(const char* path, t_file_tag_metadata* m) {
 }
 
 // Carga la metadata desde un archivo (asumiendo formato igual al de save)
-int t_file_tag_metadata_load(const char* path, t_file_tag_metadata* m) {
+int t_file_tag_metadata_load(char* path, t_file_tag_metadata* m) {
     FILE* f = fopen(path, "r");
     if (!f) return -1;
     char line[256];

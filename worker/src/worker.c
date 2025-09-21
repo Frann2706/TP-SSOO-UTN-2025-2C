@@ -17,7 +17,7 @@ extern t_dictionary* dic_query_data;
 
 pthread_mutex_t mutex_query_data = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
-
+// RECORDATORIO LUCHO: AGREGAR QUE MANDE TMB EL WORKER_ID A STORAGE
 void handshake_worker_storage(t_log* logger){
     int cod_op;
     cod_op = HANDSHAKE_STORAGE;
@@ -71,7 +71,6 @@ t_query recibir_query(int socket_master){
     list_destroy_and_destroy_elements(query_control, free);
     return aux_query;
 }
-
 
 t_list* cargar_instrucciones(char* path_script, t_log* logger) {
     FILE* archivo_pseudo = fopen(path_script, "r");

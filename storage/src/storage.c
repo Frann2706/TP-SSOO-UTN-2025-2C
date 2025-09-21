@@ -1,5 +1,5 @@
 #include "storage.h"
-#include "structs.h"
+#include <structs.h>
 #include <commons/string.h>
 #include <commons/string.h>
 #include <commons/bitarray.h>
@@ -21,109 +21,9 @@ int cant_bloques;
 extern bool fresh_start;
 extern int block_size;
 
-int mkdir_si_no_existe(const char* dir) {
+int mkdir_si_no_existe(char* dir) {
     if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
     return 0;
-}
-
-bool montar_o_formatear_fs(void) {
-    
-    char* dir_phys  = string_from_format("%s/physical_blocks", punto_montaje);
-    char* dir_files = string_from_format("%s/files", punto_montaje);
-    if (mkdir_si_no_existe(dir_phys) == -1 || mkdir_si_no_existe(dir_files) == -1) {
-        log_error(logger, "No pude crear dirs mappeo");
-        free(dir_phys); free(dir_files);
-        return false;
-    }
-
-    // 2) bitmap.bin (tamaño ceil(cant_bloques/8))
-    char* path_bitmap = string_from_format("%s/bitmap.bin", punto_montaje);
-    int fd_bm = open(path_bitmap, O_RDWR | O_CREAT, 0666);
-    if (fd_bm < 0) { log_error(logger, "No pude abrir %s", path_bitmap); goto FAIL; }
-    size_t bytes_bitmap = (cant_bloques + 7) / 8;
-    if (ftruncate(fd_bm, bytes_bitmap) == -1) { log_error(logger, "ftruncate bitmap"); goto FAIL; }
-
-    // Si fresh, limpiar y reservar bit 0
-    if (fresh_start) {
-        // escribir ceros
-        void* zeros = calloc(1, bytes_bitmap);
-        if (!zeros) { log_error(logger, "calloc bitmap"); goto FAIL; }
-        if (write(fd_bm, zeros, bytes_bitmap) != (ssize_t)bytes_bitmap) { free(zeros); goto FAIL; }
-        free(zeros);
-        // setear bit 0 a 1 (bloque 0 reservado)
-        lseek(fd_bm, 0, SEEK_SET);
-        unsigned char b0 = 0x01; // LSB_FIRST -> bit0
-        if (write(fd_bm, &b0, 1) != 1) goto FAIL;
-    }
-    close(fd_bm);
-
-    // 3) physical_blocks: crear N archivos de tamaño BLOCK_SIZE
-    for (int i = 0; i < cant_bloques; i++) {
-        char* path_block = string_from_format("%s/block%04d.dat", dir_phys, i);
-        int fd = open(path_block, O_RDWR | O_CREAT, 0666);
-        if (fd < 0) { log_error(logger, "No pude crear %s", path_block); free(path_block); goto FAIL2; }
-        if (ftruncate(fd, block_size) == -1) { log_error(logger, "ftruncate %s", path_block); close(fd); free(path_block); goto FAIL2; }
-        close(fd);
-        free(path_block);
-    }
-
-    // 4) blocks_hash_index.config
-    char* path_hash = string_from_format("%s/blocks_hash_index.config", punto_montaje);
-    FILE* fhash = fopen(path_hash, fresh_start ? "w" : "a+");
-    if (!fhash) { log_error(logger, "No pude abrir %s", path_hash); goto FAIL2; }
-    fclose(fhash);
-
-    // 5) initial_file/mappeo si fresh
-    if (fresh_start) {
-        char* dir_file          = string_from_format("%s/files/initial_file", punto_montaje);
-        char* dir_tag           = string_from_format("%s/mappeo", dir_file);
-        char* dir_logical       = string_from_format("%s/logical_blocks", dir_tag);
-        mkdir_si_no_existe(dir_file);
-        mkdir_si_no_existe(dir_tag);
-        mkdir_si_no_existe(dir_logical);
-
-        // metadata.config
-        char* path_meta = string_from_format("%s/metadata.config", dir_tag);
-        FILE* fmeta = fopen(path_meta, "w");
-        if (!fmeta){ 
-            log_error(logger, "No pude crear %s", path_meta); free(path_meta); goto INIT_FAIL; 
-            }
-    
-        fprintf(fmeta, "TAMANO=%d\nBLOCKS=[0]\nESTADO=COMMITED\n", block_size);
-        fclose(fmeta);
-        free(path_meta);
-
-        // hard link lógico 000000 -> físico block0000
-        char* path_logical = string_from_format("%s/000000.dat", dir_logical);
-        char* path_phys0   = string_from_format("%s/block%04d.dat", dir_phys, 0);
-        // llenar block0 con '0'
-        int fd0 = open(path_phys0, O_WRONLY);
-        if (fd0 >= 0) {
-            // escribir '0' * BLOCK_SIZE
-            for (int i = 0; i < block_size; i++) write(fd0, "0", 1);
-            close(fd0);
-        }
-        // crear hard link
-        link(path_phys0, path_logical);
-
-        // (opcional) agregar MD5 de block0 al índice (si ya lo tenés implementado)
-
-        free(path_logical); free(path_phys0);
-    INIT_FAIL:
-        free(dir_file); free(dir_tag); free(dir_logical);
-        log_info(logger, "FS formateado (fresh start)");
-    } else {
-        log_info(logger, "FS montado (datos existentes)");
-    }
-
-    free(dir_phys); free(dir_files); free(path_bitmap); free(path_hash);
-    return true;
-
-FAIL:
-    if (fd_bm >= 0) close(fd_bm);
-FAIL2:
-    free(dir_phys); free(dir_files); free(path_bitmap); free(path_hash);
-    return false;
 }
 
 int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int fs_size, int block_size) {
@@ -433,18 +333,18 @@ void liberar_bloque_fisico(t_storage_fs* fs, int bloque) {
     msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
 }
 
-int crear_logical_block(t_storage_fs* fs, const char* logical_path, int bloque_fisico) {
+int crear_logical_block(t_storage_fs* fs, char* logical_path, int bloque_fisico) {
     char physical_path[512];
     snprintf(physical_path, sizeof(physical_path), "%s/block%04d.dat", fs->physical_blocks_dir, bloque_fisico);
     unlink(logical_path);
     return link(physical_path, logical_path);
 }
 
-int eliminar_logical_block(const char* logical_path) {
+int eliminar_logical_block(char* logical_path) {
     return unlink(logical_path);
 }
 
-int actualizar_metadata_config(const char* path_metadata, int nuevo_tamanio, const char* blocks_str) {
+int actualizar_metadata_config(char* path_metadata, int nuevo_tamanio, char* blocks_str) {
     t_config* meta = config_create((char*)path_metadata);
     if (!meta) return -1;
     config_set_value(meta, "TAMANO", string_itoa(nuevo_tamanio));
@@ -457,6 +357,7 @@ int actualizar_metadata_config(const char* path_metadata, int nuevo_tamanio, con
 char* recibir_string_desde_lista(t_list* valores, int idx) {
     return strdup((char*)list_get(valores, idx));
 }
+
 int recibir_int_desde_lista(t_list* valores, int idx) {
     int valor;
     memcpy(&valor, list_get(valores, idx), sizeof(int));
@@ -464,12 +365,12 @@ int recibir_int_desde_lista(t_list* valores, int idx) {
 }
 
 // Auxiliar para obtener el path de metadata de un File:Tag
-char* path_metadata(const char* file, const char* tag) {
+char* path_metadata(char* file, char* tag) {
     return string_from_format("%s/fs/files/%s/%s/metadata.cfg", punto_montaje, file, tag);
 }
 
 // Auxiliar para crear el directorio de un File:Tag 
-void crear_directorio_file_tag(const char* file, const char* tag) {
+void crear_directorio_file_tag(char* file, char* tag) {
     char* dir_file = string_from_format("%s/fs/files/%s", punto_montaje, file);
     char* dir_tag  = string_from_format("%s/%s", dir_file, tag);
     mkdir_si_no_existe(dir_file);
@@ -513,7 +414,7 @@ void desasignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamani
 }
 
 // Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
-void copiar_bloques_file_tag(const char* src_file, const char* src_tag, const char* dst_file, const char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, uint32_t block_size) {
+void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, uint32_t block_size) {
     for (uint32_t i = 0; i < meta_src->block_count; ++i) {
         char src_block_path[256], dst_block_path[256];
         snprintf(src_block_path, sizeof(src_block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, meta_src->block_numbers[i]);
@@ -536,7 +437,7 @@ void copiar_bloques_file_tag(const char* src_file, const char* src_tag, const ch
 }
 
 // Leer datos de un bloque físico de un File:Tag
-void read_block_file_tag(const char* file, const char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];
@@ -552,7 +453,7 @@ void read_block_file_tag(const char* file, const char* tag, int base_direccion, 
 }
 
 // Escribir datos en un bloque físico de un File:Tag
-void write_block_file_tag(const char* file, const char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];

@@ -9,6 +9,7 @@
 #include <threads_st.h>
 #include <handlers.h>
 #include <storage.h>
+#include <structs.h>
 
 t_log* logger;
 bool fresh_start;
@@ -20,6 +21,21 @@ int fs_size;
 int block_size;
 
 int main(int argc, char* argv[]) {
+    /*
+    // Buenas gente leyendo esto, esto lo hago xq 
+    // 1 no me gusta codear solo xq sino avanzo mucho y me divierto hablando con ustds, 
+    // dsps 2 lo hago para dsps y asi tmb nos ahorramos mucho codigo dsps
+    
+    if (argc != 2) {
+        printf("Uso: %s [archivo_config]", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    char* config_path = argv[1];
+    char* DEFAULT_CONFIG_DIR  = "./configsSTORAGE/";
+    char ruta_completa[256];
+    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s", DEFAULT_CONFIG_DIR, config_path);
+    */
 
     logger = iniciar_logger("Storage.log", "STORAGE", LOG_LEVEL_INFO);
     t_config* config = leer_config("confStorage.cfg", logger);

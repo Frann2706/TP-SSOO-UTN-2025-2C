@@ -1,3 +1,6 @@
+#ifndef STRUCTS_H
+#define STRUCTS_H
+
 #pragma once
 
 #include <commons/config.h>
@@ -49,3 +52,6 @@ typedef struct {
     int* block_numbers;             // Array con índices de bloques físicos
     uint32_t block_count;           // Cantidad de bloques asignados
 } t_file_tag_metadata;
+
+
+#endif
