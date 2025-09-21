@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "structs.h"
 #include <commons/string.h>
 #include <commons/string.h>
 #include <commons/bitarray.h>
@@ -20,7 +21,7 @@ int cant_bloques;
 extern bool fresh_start;
 extern int block_size;
 
-static int mkdir_si_no_existe(const char* dir) {
+int mkdir_si_no_existe(const char* dir) {
     if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
     return 0;
 }
@@ -414,4 +415,154 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
     free(path_bitmap); 
     free(path_hashidx);
     return 0;
+}
+
+int reservar_bloque_fisico(t_storage_fs* fs) {
+    for (int i = 0; i < fs->block_count; i++) {
+        if (!bitarray_test_bit(fs->bitmap, i)) {
+            bitarray_set_bit(fs->bitmap, i);
+            msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
+            return i;
+        }
+    }
+    return -1;
+}
+
+void liberar_bloque_fisico(t_storage_fs* fs, int bloque) {
+    bitarray_clean_bit(fs->bitmap, bloque);
+    msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
+}
+
+int crear_logical_block(t_storage_fs* fs, const char* logical_path, int bloque_fisico) {
+    char physical_path[512];
+    snprintf(physical_path, sizeof(physical_path), "%s/block%04d.dat", fs->physical_blocks_dir, bloque_fisico);
+    unlink(logical_path);
+    return link(physical_path, logical_path);
+}
+
+int eliminar_logical_block(const char* logical_path) {
+    return unlink(logical_path);
+}
+
+int actualizar_metadata_config(const char* path_metadata, int nuevo_tamanio, const char* blocks_str) {
+    t_config* meta = config_create((char*)path_metadata);
+    if (!meta) return -1;
+    config_set_value(meta, "TAMANO", string_itoa(nuevo_tamanio));
+    config_set_value(meta, "BLOCKS", (char*)blocks_str);
+    config_save(meta);
+    config_destroy(meta);
+    return 0;
+}
+
+char* recibir_string_desde_lista(t_list* valores, int idx) {
+    return strdup((char*)list_get(valores, idx));
+}
+int recibir_int_desde_lista(t_list* valores, int idx) {
+    int valor;
+    memcpy(&valor, list_get(valores, idx), sizeof(int));
+    return valor;
+}
+
+// Auxiliar para obtener el path de metadata de un File:Tag
+char* path_metadata(const char* file, const char* tag) {
+    return string_from_format("%s/fs/files/%s/%s/metadata.cfg", punto_montaje, file, tag);
+}
+
+// Auxiliar para crear el directorio de un File:Tag 
+void crear_directorio_file_tag(const char* file, const char* tag) {
+    char* dir_file = string_from_format("%s/fs/files/%s", punto_montaje, file);
+    char* dir_tag  = string_from_format("%s/%s", dir_file, tag);
+    mkdir_si_no_existe(dir_file);
+    mkdir_si_no_existe(dir_tag);
+    free(dir_file);
+    free(dir_tag);
+}
+
+// Asignar bloques físicos a un File:Tag para alcanzar el nuevo tamaño
+void asignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, uint32_t block_size, t_bitarray* bitmap, uint32_t total_blocks) {
+    uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
+    if (nuevos_bloques <= meta->block_count) return;
+
+    meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
+    for (uint32_t i = meta->block_count; i < nuevos_bloques; ++i) {
+        int bloque = -1;
+        for (uint32_t j = 0; j < total_blocks; ++j) {
+            if (!bitarray_test_bit(bitmap, j)) {
+                bloque = j;
+                bitarray_set_bit(bitmap, j);
+                break;
+            }
+        }
+        meta->block_numbers[i] = bloque;
+        // Si no hay más bloques libres, deberías manejar el error
+    }
+    meta->block_count = nuevos_bloques;
+}
+
+// Desasignar bloques físicos sobrantes de un File:Tag
+void desasignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, t_bitarray* bitmap, uint32_t block_size) {
+    uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
+    if (nuevos_bloques >= meta->block_count) return;
+
+    for (uint32_t i = nuevos_bloques; i < meta->block_count; ++i) {
+        int bloque = meta->block_numbers[i];
+        bitarray_clean_bit(bitmap, bloque);
+    }
+    meta->block_count = nuevos_bloques;
+    meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
+}
+
+// Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
+void copiar_bloques_file_tag(const char* src_file, const char* src_tag, const char* dst_file, const char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, uint32_t block_size) {
+    for (uint32_t i = 0; i < meta_src->block_count; ++i) {
+        char src_block_path[256], dst_block_path[256];
+        snprintf(src_block_path, sizeof(src_block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, meta_src->block_numbers[i]);
+        snprintf(dst_block_path, sizeof(dst_block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, meta_dst->block_numbers[i]);
+
+        FILE* src = fopen(src_block_path, "rb");
+        FILE* dst = fopen(dst_block_path, "wb");
+        if (src && dst) {
+            char* buffer = malloc(block_size);
+            fread(buffer, 1, block_size, src);
+            fwrite(buffer, 1, block_size, dst);
+            free(buffer);
+            fclose(src);
+            fclose(dst);
+        } else {
+            if (src) fclose(src);
+            if (dst) fclose(dst);
+        }
+    }
+}
+
+// Leer datos de un bloque físico de un File:Tag
+void read_block_file_tag(const char* file, const char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+    int bloque_idx = base_direccion / block_size;
+    int offset = base_direccion % block_size;
+    int block_nro = meta->block_numbers[bloque_idx];
+    char block_path[256];
+    snprintf(block_path, sizeof(block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, block_nro);
+
+    FILE* f = fopen(block_path, "rb");
+    if (f) {
+        fseek(f, offset, SEEK_SET);
+        fread(buffer, 1, tamanio_lectura, f);
+        fclose(f);
+    }
+}
+
+// Escribir datos en un bloque físico de un File:Tag
+void write_block_file_tag(const char* file, const char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+    int bloque_idx = base_direccion / block_size;
+    int offset = base_direccion % block_size;
+    int block_nro = meta->block_numbers[bloque_idx];
+    char block_path[256];
+    snprintf(block_path, sizeof(block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, block_nro);
+
+    FILE* f = fopen(block_path, "r+b");
+    if (f) {
+        fseek(f, offset, SEEK_SET);
+        fwrite(buffer, 1, tamanio_escritura, f);
+        fclose(f);
+    }
 }

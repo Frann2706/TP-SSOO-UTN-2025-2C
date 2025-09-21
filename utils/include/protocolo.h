@@ -42,7 +42,7 @@ void iterator(void* value);
 
 int recibir_operacion(int,t_log* logger);
 
-t_list* recibir_paquete(int);
+t_list* recibir_paquete(int socket_cliente);
 
 void* serializar_paquete(t_paquete* paquete, int bytes);
 

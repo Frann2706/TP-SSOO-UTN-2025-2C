@@ -5,6 +5,8 @@
 #include <op_code.h>
 #include <commons/collections/list.h>
 #include <protocolo.h>
+#include <commons/config.h>
+#include "structs.h"
 
 extern bool fresh_start;
 extern int retardo_operacion;
@@ -12,74 +14,181 @@ extern int retardo_aceso_bloque;
 extern char* punto_montaje;
 
 extern int fs_size;
-//extern int block_size;
+extern int block_size;
 
-void handle_create(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_CREATE de un cliente");
+// CREATE
+void handle_create(int socket_cliente, t_log* logger) {
+    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
+    recv(socket_cliente, file, sizeof(file), 0);
+    recv(socket_cliente, tag, sizeof(tag), 0);
 
-    int resultado_ok = 1;
-    send(socket_cliente, &resultado_ok, sizeof(int), 0);
-}
+    log_info(logger, "CREATE %s:%s", file, tag);
 
-void handle_truncate(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_TRUNCATE de un cliente");
+    crear_directorio_file_tag(file, tag);
 
-    int resultado_ok = 1;
-    send(socket_cliente, &resultado_ok, sizeof(int), 0);
-}
+    char* path = path_metadata(file, tag);
+    t_file_tag_metadata* meta = t_file_tag_metadata_create(file, tag);
+    t_file_tag_metadata_save(path, meta);
 
-void handle_tag(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_TAG de un cliente");
-
-    int resultado_ok = 1;
-    send(socket_cliente, &resultado_ok, sizeof(int), 0);
-}
-
-void handle_commit(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_COMMIT de un cliente");
+    t_file_tag_metadata_destroy(meta);
+    free(path);
 
     int resultado_ok = 1;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
 }
 
-void handle_read_block(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_READ_BLOCK de un cliente");
+// TRUNCATE
+void handle_truncate(int socket_cliente, t_log* logger) {
+    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
+    int nuevo_tamanio = 0;
+    recv(socket_cliente, file, sizeof(file), 0);
+    recv(socket_cliente, tag, sizeof(tag), 0);
+    recv(socket_cliente, &nuevo_tamanio, sizeof(int), 0);
+
+    log_info(logger, "TRUNCATE %s:%s %d", file, tag, nuevo_tamanio);
+
+    char* path = path_metadata(file, tag);
+    t_file_tag_metadata* meta = malloc(sizeof(t_file_tag_metadata));
+    t_file_tag_metadata_load(path, meta);
+
+    meta->size = nuevo_tamanio;
+    // TODO: asignar/desasignar bloques lógicos según nuevo tamaño
+
+    t_file_tag_metadata_save(path, meta);
+    t_file_tag_metadata_destroy(meta);
+    free(path);
 
     int resultado_ok = 1;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
 }
 
-void handle_write_block(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_WRITE_BLOCK de un cliente");
+// TAG (Clonar File:Tag)
+void handle_tag(int socket_cliente, t_log* logger) {
+    char src_file[MAX_FILE_NAME] = {0}, src_tag[MAX_TAG_NAME] = {0};
+    char dst_file[MAX_FILE_NAME] = {0}, dst_tag[MAX_TAG_NAME] = {0};
+    recv(socket_cliente, src_file, sizeof(src_file), 0);
+    recv(socket_cliente, src_tag, sizeof(src_tag), 0);
+    recv(socket_cliente, dst_file, sizeof(dst_file), 0);
+    recv(socket_cliente, dst_tag, sizeof(dst_tag), 0);
+
+    log_info(logger, "TAG %s:%s -> %s:%s", src_file, src_tag, dst_file, dst_tag);
+
+    // Cargar metadata origen
+    char* path_src = path_metadata(src_file, src_tag);
+    t_file_tag_metadata* meta_src = malloc(sizeof(t_file_tag_metadata));
+    t_file_tag_metadata_load(path_src, meta_src);
+
+    // Crear directorio y metadata destino (clon)
+    crear_directorio_file_tag(dst_file, dst_tag);
+    char* path_dst = path_metadata(dst_file, dst_tag);
+    t_file_tag_metadata* meta_dst = t_file_tag_metadata_create(dst_file, dst_tag);
+    meta_dst->size = meta_src->size;
+    meta_dst->state = WORK_IN_PROGRESS;
+    meta_dst->block_count = meta_src->block_count;
+    if (meta_src->block_count > 0 && meta_src->block_numbers) {
+        meta_dst->block_numbers = malloc(sizeof(int) * meta_src->block_count);
+        memcpy(meta_dst->block_numbers, meta_src->block_numbers, sizeof(int) * meta_src->block_count);
+    }
+    t_file_tag_metadata_save(path_dst, meta_dst);
+
+    // TODO: copiar también los bloques físicos si es necesario (según modelo de FS)
+
+    t_file_tag_metadata_destroy(meta_src);
+    t_file_tag_metadata_destroy(meta_dst);
+    free(path_src);
+    free(path_dst);
 
     int resultado_ok = 1;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
 }
 
-void handle_delete(int socket_cliente, t_log* logger){
-    log_info(logger, "Recibi OP_DELETE de un cliente");
+// COMMIT
+void handle_commit(int socket_cliente, t_log* logger) {
+    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
+    recv(socket_cliente, file, sizeof(file), 0);
+    recv(socket_cliente, tag, sizeof(tag), 0);
+
+    log_info(logger, "COMMIT %s:%s", file, tag);
+
+    char* path = path_metadata(file, tag);
+    t_file_tag_metadata* meta = malloc(sizeof(t_file_tag_metadata));
+    t_file_tag_metadata_load(path, meta);
+
+    meta->state = COMMITED;
+    t_file_tag_metadata_save(path, meta);
+
+    t_file_tag_metadata_destroy(meta);
+    free(path);
 
     int resultado_ok = 1;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
 }
 
+// READ_BLOCK
+void handle_read_block(int socket_cliente, t_log* logger) {
+    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
+    int base_direccion = 0, tamanio_lectura = 0;
+    recv(socket_cliente, file, sizeof(file), 0);
+    recv(socket_cliente, tag, sizeof(tag), 0);
+    recv(socket_cliente, &base_direccion, sizeof(int), 0);
+    recv(socket_cliente, &tamanio_lectura, sizeof(int), 0);
+
+    log_info(logger, "READ_BLOCK %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_lectura);
+
+    // TODO: leer del bloque correspondiente
+    char* buffer_leido = calloc(1, tamanio_lectura);
+    // read_block_file_tag(file, tag, base_direccion, tamanio_lectura, buffer_leido);
+
+    send(socket_cliente, buffer_leido, tamanio_lectura, 0);
+    free(buffer_leido);
+}
+
+// WRITE_BLOCK
+void handle_write_block(int socket_cliente, t_log* logger) {
+    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
+    int base_direccion = 0, tamanio_escritura = 0;
+    recv(socket_cliente, file, sizeof(file), 0);
+    recv(socket_cliente, tag, sizeof(tag), 0);
+    recv(socket_cliente, &base_direccion, sizeof(int), 0);
+    recv(socket_cliente, &tamanio_escritura, sizeof(int), 0);
+    char* buffer = malloc(tamanio_escritura);
+    recv(socket_cliente, buffer, tamanio_escritura, 0);
+
+    log_info(logger, "WRITE_BLOCK %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_escritura);
+
+    // TODO: escribir en el bloque correspondiente
+    // write_block_file_tag(file, tag, base_direccion, tamanio_escritura, buffer);
+
+    free(buffer);
+
+    int resultado_ok = 1;
+    send(socket_cliente, &resultado_ok, sizeof(int), 0);
+}
+
+// DELETE
+void handle_delete(int socket_cliente, t_log* logger) {
+    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
+    recv(socket_cliente, file, sizeof(file), 0);
+    recv(socket_cliente, tag, sizeof(tag), 0);
+
+    log_info(logger, "DELETE %s:%s", file, tag);
+
+    char* dir_tag = string_from_format("%s/fs/files/%s/%s", punto_montaje, file, tag);
+    char* path = string_from_format("%s/metadata.cfg", dir_tag);
+
+    remove(path);
+    rmdir(dir_tag);
+
+    free(dir_tag);
+    free(path);
+
+    int resultado_ok = 1;
+    send(socket_cliente, &resultado_ok, sizeof(int), 0);
+}
+
+// HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger) {
     log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
-
-    // Responder handshake simple (envía solo el código)
-    // int cod_op = HANDSHAKE_WORKER;
-    // send(socket_cliente, &cod_op, sizeof(int), 0);
-
-    // Enviar block_size como paquete
-    int block_size = 4096; // o el valor real de config
-
-    t_paquete* paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = HANDSHAKE_WORKER;
-    crear_buffer(paquete); // Inicializa el buffer dentro del paquete
-
-    cargar_int_buffer(paquete->buffer, block_size);
-
-    enviar_paquete(paquete, socket_cliente);
-
-    eliminar_paquete(paquete);
+    int block_size = 4096; // TODO: obtener de config real
+    send(socket_cliente, &block_size, sizeof(int), 0);
 }
