@@ -125,6 +125,7 @@ void* thread_interpreter(void* arg){
             char* linea = list_get(my_query->instrucciones, pc_inicial);
 
             int wa_hapen = ejecutar_instruccion(qid, linea, logger, pc_inicial);
+
             if (wa_hapen == -1){
                 // FIN_ERROR simple (si su protocolo espera qid+pc, usalo; si espera motivo, cambialo)
                 t_paquete *p = malloc(sizeof(t_paquete));
@@ -162,7 +163,6 @@ void* thread_interpreter(void* arg){
                 break;
             }
 
-            
             pc_inicial++;
             
             if (flag_desalojo_atomico){

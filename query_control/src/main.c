@@ -7,9 +7,7 @@
 #include <commons/log.h>
 
 int main(int argc, char* argv[]) {
-    saludar("query_control");
-    
-     // me asguro de que se indico el dispositivo
+    // me asguro de que se indico el dispositivo
     if (argc != 4) {
         printf("Uso: %s [archivo_config] [archivo_query] [prioridad]", argv[0]);
         return EXIT_FAILURE;

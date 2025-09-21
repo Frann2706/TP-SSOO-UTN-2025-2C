@@ -37,8 +37,6 @@ void leer_configuracion(t_config* config);
 void cargar_estructuras();
 
 int main(int argc, char* argv[]) {
-    saludar("worker");
-
     if (argc != 3) {
         printf("Uso: %s [archivo_config] [ID Worker]", argv[0]);
         return EXIT_FAILURE;

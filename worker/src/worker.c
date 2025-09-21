@@ -90,11 +90,14 @@ t_list* cargar_instrucciones(char* path_script, t_log* logger) {
     size_t len = 0;
 
     while (getline(&linea, &len, archivo_pseudo) != -1) {
-        // Limpia \n/\r y espacios a la derecha (commons/string.h)
-        string_trim_right(&linea);
-        if (linea[0] == '\0') continue;   // por las dudas, evitamos vacías
-        // ¡AHORA SÍ la guardamos SIEMPRE, incluso si es "END"!
-        list_add(instrucciones, strdup(linea));
+
+        char* linea_procesada = strdup(linea);
+
+        string_trim_right(&linea_procesada);
+        if (linea_procesada[0] == '\0') continue;   // por las dudas, evitamos vacías
+        
+        list_add(instrucciones, strdup(linea_procesada));
+
     }
 
     if (linea) free(linea);
@@ -548,13 +551,39 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
     return -1;
 }
 
-
 // ======= ESTAS SON TODAS LAS INSTRUCCION Q HAY + ACLARACION DE A QUIEN AFECTA (memoria interna/storage) =======
 void storage_create(char* nombre_archivo, char* nombre_tag, int query_id){
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_CREATE;
+    crear_buffer(paquete); // Inicializa el buffer dentro del paquete
 
+    cargar_string_buffer(paquete->buffer, nombre_archivo);
+    cargar_string_buffer(paquete->buffer, nombre_tag);
+    cargar_int_buffer(paquete->buffer, query_id);
+
+    enviar_paquete(paquete, socket_storage);
+
+    eliminar_paquete(paquete);
+
+    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
+    
 }
 
 void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id){
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_TRUNCATE;
+    crear_buffer(paquete); 
+
+    cargar_string_buffer(paquete->buffer, nombre_archivo);
+    cargar_string_buffer(paquete->buffer, nombre_tag);
+    cargar_int_buffer(paquete->buffer, nuevo_tamanio);
+    cargar_int_buffer(paquete->buffer, query_id);
+
+    enviar_paquete(paquete, socket_storage);
+
+    eliminar_paquete(paquete);
+
+    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
 
 }
 
@@ -567,10 +596,38 @@ void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, in
 }
 
 void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, int query_id){
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_TAG;
+    crear_buffer(paquete); 
 
+    cargar_string_buffer(paquete->buffer, src_file);
+    cargar_string_buffer(paquete->buffer, src_tag);
+    cargar_string_buffer(paquete->buffer, dst_file);
+    cargar_string_buffer(paquete->buffer, dst_tag);
+    cargar_int_buffer(paquete->buffer, query_id);
+
+    enviar_paquete(paquete, socket_storage);
+
+    eliminar_paquete(paquete);
+
+    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
+    
 }
 
 void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_COMMIT;
+    crear_buffer(paquete); 
+
+    cargar_string_buffer(paquete->buffer, nombre_archivo);
+    cargar_string_buffer(paquete->buffer, nombre_tag);
+    cargar_int_buffer(paquete->buffer, query_id);
+
+    enviar_paquete(paquete, socket_storage);
+
+    eliminar_paquete(paquete);
+
+    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
 
 }
 
@@ -579,5 +636,19 @@ void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id){
 }
 
 void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id){
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_DELETE;
+    crear_buffer(paquete); 
+
+    cargar_string_buffer(paquete->buffer, nombre_archivo);
+    cargar_string_buffer(paquete->buffer, nombre_tag);
+    cargar_int_buffer(paquete->buffer, query_id);
+
+    enviar_paquete(paquete, socket_storage);
+
+    eliminar_paquete(paquete);
+
+    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
+
 
 }

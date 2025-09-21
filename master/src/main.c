@@ -23,8 +23,6 @@ char* algoritmo;
 int tiempo;
 
 int main(int argc, char* argv[]) {
-    saludar("master");
-    
     logger = iniciar_logger("Master.log", "MASTER", LOG_LEVEL_INFO);
     t_config* config = leer_config("confMaster.cfg", logger);
     if (!config) {

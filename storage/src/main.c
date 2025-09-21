@@ -16,12 +16,10 @@ int retardo_operacion;
 int retardo_aceso_bloque;
 char* punto_montaje;
 
-
 int fs_size;
 int block_size;
 
 int main(int argc, char* argv[]) {
-    saludar("storage");
 
     logger = iniciar_logger("Storage.log", "STORAGE", LOG_LEVEL_INFO);
     t_config* config = leer_config("confStorage.cfg", logger);
@@ -44,11 +42,9 @@ int main(int argc, char* argv[]) {
     retardo_aceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
 
     char path_super[256];
-    log_info(logger, "a casa platita");
 
     snprintf(path_super, sizeof(path_super), "%s/superblock.cfg", punto_montaje);
 
-    log_info(logger, "a casa platita");
     t_config* super = leer_config(path_super,logger);
     if (!super) {
         log_error(logger, "No pude abrir %s", path_super);
