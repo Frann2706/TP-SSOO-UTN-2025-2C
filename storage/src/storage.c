@@ -533,3 +533,5 @@ void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap) {
     msync(bitmap->bitarray, bitmap->size, MS_SYNC);
     pthread_mutex_unlock(&(fs->mutex_bitmap));
 }
+
+
