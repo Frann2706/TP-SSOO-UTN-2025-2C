@@ -1,5 +1,4 @@
-#include "storage.h"
-#include <structs.h>
+#include <storage.h>
 #include <commons/string.h>
 #include <commons/string.h>
 #include <commons/bitarray.h>
@@ -14,19 +13,16 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/mman.h>
-
-extern char* punto_montaje;
-extern t_log* logger;
-int cant_bloques;
-extern bool fresh_start;
-extern int block_size;
+#include <pthread.h>
+#include <structs.h>
+#include <variables_globales.h>
 
 int mkdir_si_no_existe(char* dir) {
     if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
     return 0;
 }
 
-int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int fs_size, int block_size) {
+int setear_o_usar_fs() {
     if (!logger || !punto_montaje || fs_size <= 0 || block_size <= 0) {
         if (logger) log_error(logger, "Parámetros inválidos en setear_o_usar_fs");
         return -1;
@@ -38,11 +34,28 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
         return -2;
     }
 
-    // Paths principales (char*)
+    // Inicialización del struct si es la primera vez
+    if (fs == NULL) {
+        fs = malloc(sizeof(t_storage_fs));
+        fs->fs_size = fs_size;
+        fs->block_size = block_size;
+        fs->block_count = cant_bloques;
+        pthread_mutex_init(&(fs->mutex_bitmap), NULL);
+        pthread_mutex_init(&(fs->mutex_metadata), NULL);
+    }
+
+    // Paths principales
     char* dir_blocks   = string_from_format("%s/physical_blocks",             punto_montaje);
     char* dir_files    = string_from_format("%s/files",                       punto_montaje);
     char* path_bitmap  = string_from_format("%s/bitmap.bin",                  punto_montaje);
+    char* path_superblock = string_from_format("%s/superblock.config",        punto_montaje);
     char* path_hashidx = string_from_format("%s/blocks_hash_index.config",    punto_montaje);
+
+    strncpy(fs->bitmap_path, path_bitmap, MAX_BLOCK_PATH);
+    strncpy(fs->superblock_path, path_superblock, MAX_BLOCK_PATH);
+    strncpy(fs->physical_blocks_dir, dir_blocks, MAX_BLOCK_PATH);
+    strncpy(fs->files_dir, dir_files, MAX_BLOCK_PATH);
+    strncpy(fs->hash_index_path, path_hashidx, MAX_BLOCK_PATH);
 
     if (fresh_start) {
         // Limpiar lo anterior (no toca superblock.cfg)
@@ -53,7 +66,7 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
         system(cmd_rm);
         free(cmd_rm);
 
-        // Crear carpetas base (mkdir -p)
+        // Crear carpetas base
         char* cmd_mk_blocks = string_from_format("mkdir -p '%s'", dir_blocks);
         char* cmd_mk_files  = string_from_format("mkdir -p '%s'", dir_files);
         if (system(cmd_mk_blocks) != 0 || system(cmd_mk_files) != 0) {
@@ -63,13 +76,14 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
         free(cmd_mk_blocks); 
         free(cmd_mk_files);
 
-        // bitmap.bin (mmap + bitarray real)
+        // bitmap.bin
         int bytes_bitmap = (cant_bloques + 7) / 8;
         int bfd = open(path_bitmap, O_CREAT | O_TRUNC | O_RDWR, 0644);
         if (bfd < 0) {
@@ -77,7 +91,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
         if (ftruncate(bfd, bytes_bitmap) != 0) {
@@ -86,7 +101,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
         void* mappeo = mmap(NULL, bytes_bitmap, PROT_READ | PROT_WRITE, MAP_SHARED, bfd, 0);
@@ -96,11 +112,14 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
         t_bitarray* bm = bitarray_create_with_mode((char*)mappeo, bytes_bitmap, LSB_FIRST);
-        for (int i = 0; i < cant_bloques; i++) bitarray_clean_bit(bm, i); // todo libre
+        for (int i = 0; i < cant_bloques; i++) bitarray_clean_bit(bm, i);
+
+        fs->bitmap = bm;
 
         // Bloques físicos
         for (int i = 0; i < cant_bloques; i++) {
@@ -115,7 +134,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
                 free(dir_blocks); 
                 free(dir_files); 
                 free(path_bitmap); 
-                free(path_hashidx);
+                free(path_hashidx); 
+                free(path_superblock);
                 return -99;
             }
             if (ftruncate(fd, block_size) != 0) {
@@ -128,10 +148,11 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
                 free(dir_blocks); 
                 free(dir_files); 
                 free(path_bitmap); 
-                free(path_hashidx);
+                free(path_hashidx); 
+                free(path_superblock);
                 return -99;
             }
-            if (i == 0) { // llenar block0000 con 0x00 reales (inline, sin helper)
+            if (i == 0) { // llenar block0000 con 0x00 reales
                 void* ceros = calloc(1, block_size);
                 if (!ceros) {
                     log_error(logger, "bloques: sin memoria para ceros");
@@ -143,7 +164,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
                     free(dir_blocks); 
                     free(dir_files); 
                     free(path_bitmap); 
-                    free(path_hashidx);
+                    free(path_hashidx); 
+                    free(path_superblock);
                     return -99;
                 }
                 ssize_t wr = write(fd, ceros, block_size);
@@ -158,7 +180,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
                     free(dir_blocks); 
                     free(dir_files); 
                     free(path_bitmap); 
-                    free(path_hashidx);
+                    free(path_hashidx); 
+                    free(path_superblock);
                     return -99;
                 }
             }
@@ -166,14 +189,10 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(path_b);
         }
 
-        // Reservar bit 0 (bloque físico 0 ocupado) y cerrar bitmap
         bitarray_set_bit(bm, 0);
         msync(bm->bitarray, bm->size, MS_SYNC);
-        bitarray_destroy(bm);
-        munmap(mappeo, bytes_bitmap);
-        close(bfd);
 
-        // initial_file:BASE + logical_blocks/000000.dat (hard link → block0000)
+        // initial_file:BASE + logical_blocks/000000.dat
         char* dir_file = string_from_format("%s/initial_file",   dir_files);
         char* dir_tag  = string_from_format("%s/BASE",           dir_file);
         char* dir_logs = string_from_format("%s/logical_blocks", dir_tag);
@@ -181,7 +200,7 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
         if (system(cmd_mk_f) != 0) {
             log_error(logger, "No pude crear initial_file:BASE");
             free(cmd_mk_f); free(dir_file); free(dir_tag); free(dir_logs);
-            free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx);
+            free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx); free(path_superblock);
             return -99;
         }
         free(cmd_mk_f);
@@ -192,7 +211,7 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
         if (link(fis0, log0) != 0) {
             log_error(logger, "link inicial (hard link): %s", strerror(errno));
             free(dir_file); free(dir_tag); free(dir_logs); free(log0); free(fis0);
-            free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx);
+            free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx); free(path_superblock);
             return -99;
         }
 
@@ -202,7 +221,7 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
         if (!f) {
             log_error(logger, "metadata: %s", strerror(errno));
             free(dir_file); free(dir_tag); free(dir_logs); free(log0); free(fis0); free(meta);
-            free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx);
+            free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx); free(path_superblock);
             return -99;
         }
         fprintf(f, "TAMANO=%d\n", block_size);
@@ -240,14 +259,15 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
         free(meta);
 
     } else {
-        // Validaciones mínimas (usar lo existente)
+        // Usar lo existente
         struct stat st;
         if (stat(dir_blocks, &st) != 0 || !S_ISDIR(st.st_mode)) {
             log_error(logger, "Falta carpeta: %s", dir_blocks);
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
         if (stat(dir_files, &st) != 0 || !S_ISDIR(st.st_mode)) {
@@ -255,7 +275,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
 
@@ -268,7 +289,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
                 free(dir_blocks); 
                 free(dir_files); 
                 free(path_bitmap); 
-                free(path_hashidx);
+                free(path_hashidx); 
+                free(path_superblock);
                 return -99;
             }
             off_t sz = lseek(fd, 0, SEEK_END);
@@ -279,7 +301,8 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
                 free(dir_blocks); 
                 free(dir_files); 
                 free(path_bitmap); 
-                free(path_hashidx);
+                free(path_hashidx); 
+                free(path_superblock);
                 return -99;
             }
             free(path_b);
@@ -292,19 +315,26 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
-        off_t bsz = lseek(bfd, 0, SEEK_END);
-        close(bfd);
-        if (bsz != bytes_bitmap) {
-            log_error(logger, "bitmap.bin con tamaño incorrecto (esperado %d, real %ld)", bytes_bitmap, (long)bsz);
+        void* mappeo = mmap(NULL, bytes_bitmap, PROT_READ | PROT_WRITE, MAP_SHARED, bfd, 0);
+        if (mappeo == MAP_FAILED) {
+            log_error(logger, "bitmap: mmap: %s", strerror(errno));
+            close(bfd);
             free(dir_blocks); 
             free(dir_files); 
             free(path_bitmap); 
-            free(path_hashidx);
+            free(path_hashidx); 
+            free(path_superblock);
             return -99;
         }
+        t_bitarray* bm = bitarray_create_with_mode((char*)mappeo, bytes_bitmap, LSB_FIRST);
+
+        fs->bitmap = bm;
+
+        close(bfd);
 
         log_info(logger, "FS existente OK. Bloques=%d, BlockSize=%d", cant_bloques, block_size);
     }
@@ -314,23 +344,30 @@ int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int f
     free(dir_files); 
     free(path_bitmap); 
     free(path_hashidx);
+    free(path_superblock);
+
     return 0;
 }
 
 int reservar_bloque_fisico(t_storage_fs* fs) {
+    pthread_mutex_lock(&(fs->mutex_bitmap));
     for (int i = 0; i < fs->block_count; i++) {
         if (!bitarray_test_bit(fs->bitmap, i)) {
             bitarray_set_bit(fs->bitmap, i);
             msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
+            pthread_mutex_unlock(&(fs->mutex_bitmap));
             return i;
         }
     }
+    pthread_mutex_unlock(&(fs->mutex_bitmap));
     return -1;
 }
 
 void liberar_bloque_fisico(t_storage_fs* fs, int bloque) {
+    pthread_mutex_lock(&(fs->mutex_bitmap));
     bitarray_clean_bit(fs->bitmap, bloque);
     msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
+    pthread_mutex_unlock(&(fs->mutex_bitmap));
 }
 
 int crear_logical_block(t_storage_fs* fs, char* logical_path, int bloque_fisico) {
@@ -381,6 +418,7 @@ void crear_directorio_file_tag(char* file, char* tag) {
 
 // Asignar bloques físicos a un File:Tag para alcanzar el nuevo tamaño
 void asignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, uint32_t block_size, t_bitarray* bitmap, uint32_t total_blocks) {
+    pthread_mutex_lock(&(fs->mutex_bitmap));
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
     if (nuevos_bloques <= meta->block_count) return;
 
@@ -398,10 +436,12 @@ void asignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, 
         // Si no hay más bloques libres, deberías manejar el error
     }
     meta->block_count = nuevos_bloques;
+    pthread_mutex_unlock(&(fs->mutex_bitmap));
 }
 
 // Desasignar bloques físicos sobrantes de un File:Tag
 void desasignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, t_bitarray* bitmap, uint32_t block_size) {
+    pthread_mutex_lock(&(fs->mutex_bitmap));
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
     if (nuevos_bloques >= meta->block_count) return;
 
@@ -411,6 +451,7 @@ void desasignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamani
     }
     meta->block_count = nuevos_bloques;
     meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
+    pthread_mutex_unlock(&(fs->mutex_bitmap));
 }
 
 // Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
@@ -438,6 +479,7 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
 
 // Leer datos de un bloque físico de un File:Tag
 void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+    pthread_mutex_lock(&(fs->mutex_metadata));
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];
@@ -450,10 +492,13 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
         fread(buffer, 1, tamanio_lectura, f);
         fclose(f);
     }
+    pthread_mutex_unlock(&(fs->mutex_metadata));
 }
 
 // Escribir datos en un bloque físico de un File:Tag
 void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+    pthread_mutex_lock(&(fs->mutex_bitmap));
+    pthread_mutex_lock(&(fs->mutex_metadata));
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];
@@ -466,4 +511,25 @@ void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio
         fwrite(buffer, 1, tamanio_escritura, f);
         fclose(f);
     }
+    pthread_mutex_unlock(&(fs->mutex_metadata));
+    pthread_mutex_unlock(&(fs->mutex_bitmap));
+}
+
+// Libera todos los bloques físicos usados por un File:Tag en el bitmap
+void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap) {
+    pthread_mutex_lock(&(fs->mutex_bitmap));
+    if (!meta || !bitmap || !meta->block_numbers) {
+        pthread_mutex_unlock(&(fs->mutex_bitmap));
+        return;
+    }
+    
+    for (uint32_t i = 0; i < meta->block_count; i++) {
+        int bloque = meta->block_numbers[i];
+        if (bitarray_test_bit(bitmap, bloque)) {
+            bitarray_clean_bit(bitmap, bloque);
+        }
+    }
+
+    msync(bitmap->bitarray, bitmap->size, MS_SYNC);
+    pthread_mutex_unlock(&(fs->mutex_bitmap));
 }

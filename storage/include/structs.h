@@ -8,6 +8,7 @@
 #include <commons/bitarray.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <pthread.h>
 
 #define MAX_BLOCK_PATH 256
 #define MAX_FILE_NAME 128
@@ -41,6 +42,8 @@ typedef struct {
     char hash_index_path[MAX_BLOCK_PATH];
     char physical_blocks_dir[MAX_BLOCK_PATH];
     char files_dir[MAX_BLOCK_PATH];
+    pthread_mutex_t mutex_bitmap;
+    pthread_mutex_t mutex_metadata;
 } t_storage_fs;
 
 // Metadata de un File:Tag

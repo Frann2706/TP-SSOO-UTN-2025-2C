@@ -10,11 +10,9 @@
 #include <handlers.h>
 #include <pthread.h>
 #include <semaphore.h>
-
-
+#include <variables_globales.h>
 
 //acepta conexiones, inicia un hilo por cliente
-extern t_log* logger;
 
 void iniciar_servidor_storage(t_log* logger, int puerto) {
     int socket_servidor = iniciar_servidor(puerto, logger);

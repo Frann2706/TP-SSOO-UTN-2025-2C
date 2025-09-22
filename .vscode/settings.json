@@ -10,6 +10,7 @@
         "op_code.h": "c",
         "planificadores.h": "c",
         "dictionary.h": "c",
-        "socket.h": "c"
+        "socket.h": "c",
+        "mman.h": "c"
     }
 }

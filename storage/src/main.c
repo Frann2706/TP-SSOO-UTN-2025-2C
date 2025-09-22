@@ -10,15 +10,7 @@
 #include <handlers.h>
 #include <storage.h>
 #include <structs.h>
-
-t_log* logger;
-bool fresh_start;
-int retardo_operacion;
-int retardo_aceso_bloque;
-char* punto_montaje;
-
-int fs_size;
-int block_size;
+#include <variables_globales.h>
 
 int main(int argc, char* argv[]) {
     /*
@@ -73,15 +65,19 @@ int main(int argc, char* argv[]) {
     //cant_bloques = fs_size / block_size;
 
     //Aca se debería setear el file system
-    int numero = setear_o_usar_fs(logger, punto_montaje, fresh_start, fs_size, block_size);
+    int resultado = setear_o_usar_fs();
+    if (resultado != 0) {
+        log_error(logger, "Error al inicializar el FS");
+        return resultado;
+    }
+
+    int numero = setear_o_usar_fs();
     if(numero != 0){
         log_info(logger, "QUE PASO Q NO SE HIZO EL FILE SYSTEM");
     }
 
 
     iniciar_servidor_storage(logger, puerto_escucha);
-
-    
 
     return 0;
 }

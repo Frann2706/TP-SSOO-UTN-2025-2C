@@ -6,15 +6,9 @@
 #include <commons/collections/list.h>
 #include <protocolo.h>
 #include <commons/config.h>
-#include "structs.h"
-
-extern bool fresh_start;
-extern int retardo_operacion;
-extern int retardo_aceso_bloque;
-extern char* punto_montaje;
-
-extern int fs_size;
-extern int block_size;
+#include <structs.h>
+#include <variables_globales.h>
+#include <storage.h>
 
 // CREATE
 void handle_create(int socket_cliente, t_log* logger) {
@@ -109,11 +103,13 @@ void handle_truncate(int socket_cliente, t_log* logger) {
     // carga la metadata existente 
     t_file_tag_metadata_load(path, meta);
 
+    if (nuevo_tamanio > meta->size)
+        asignar_bloques_logicos(meta, nuevo_tamanio, block_size, bitmap, cant_bloques);
+    else
+        desasignar_bloques_logicos(meta, nuevo_tamanio, bitmap, block_size);
+
     // actualizar tamaño
     meta->size = nuevo_tamanio;
-
-    // TODO: asignar/desasignar bloques lógicos según nuevo tamaño
-    // (dejar comentario para cuando implementes free/alloc de bloques)
 
     t_file_tag_metadata_save(path, meta);
     t_file_tag_metadata_destroy(meta);
@@ -211,7 +207,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
 
     t_file_tag_metadata_save(path_dst, meta_dst);
 
-    // TODO: copiar también los bloques físicos si el modelo de FS lo requiere
+    copiar_bloques_file_tag(src_file, src_tag, dst_file, dst_tag, meta_src, meta_dst, block_size);
 
     // Liberar metadata y paths
     t_file_tag_metadata_destroy(meta_src);

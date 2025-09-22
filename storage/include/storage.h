@@ -8,7 +8,7 @@
 
 int mkdir_si_no_existe(char* dir);
 
-int setear_o_usar_fs(t_log* logger, char* punto_montaje, bool fresh_start, int fs_size, int block_size);
+int setear_o_usar_fs(void);
 
 int reservar_bloque_fisico(t_storage_fs* fs);
 
@@ -37,6 +37,16 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
 void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size);
 
 void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size);
+
+void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap);
+
+t_file_tag_metadata* t_file_tag_metadata_create(const char* nombre_archivo, const char* nombre_tag);
+
+void t_file_tag_metadata_save(const char* path, t_file_tag_metadata* meta);
+
+void t_file_tag_metadata_destroy(t_file_tag_metadata* meta);
+
+t_file_tag_metadata* t_file_tag_metadata_load(const char* path, t_file_tag_metadata* meta);
 
 
 #endif
