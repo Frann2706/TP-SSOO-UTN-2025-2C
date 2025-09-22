@@ -356,6 +356,9 @@ void handle_delete(int socket_cliente, t_log* logger) {
 // HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger) {
     log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
+    int cod_op = HANDSHAKE_WORKER;
+    send(socket_cliente, &cod_op, sizeof(int), 0); 
+
     int block_size = 4096; // TODO: obtener de config real
     send(socket_cliente, &block_size, sizeof(int), 0);
 }
