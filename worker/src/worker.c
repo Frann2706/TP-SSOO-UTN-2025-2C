@@ -7,6 +7,7 @@
 #include <semaphore.h>
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
+#include <ctype.h>
 
 extern int socket_storage;
 extern int socket_master;
@@ -93,9 +94,13 @@ t_list* cargar_instrucciones(char* path_script, t_log* logger) {
         char* linea_procesada = strdup(linea);
 
         string_trim_right(&linea_procesada);
-        if (linea_procesada[0] == '\0') continue;   // por las dudas, evitamos vacías
-        
-        list_add(instrucciones, strdup(linea_procesada));
+
+        if (linea_procesada[0] != '\0') { // por las dudas, evitamos vacías
+        list_add(instrucciones, linea_procesada); 
+    } else {
+        free(linea_procesada);  // liberar si está vacía
+    }
+
 
     }
 

@@ -12,6 +12,9 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <semaphore.h>
+#include "memoria.h"
+
+
 
 
 int socket_storage;
@@ -55,6 +58,8 @@ int main(int argc, char* argv[]) {
     leer_configuracion(config);
     cargar_estructuras();
 
+    
+
     socket_storage = crear_conexion(ip_storage, puerto_storage);
     socket_master = crear_conexion(ip_master, puerto_master);
 
@@ -63,6 +68,8 @@ int main(int argc, char* argv[]) {
 
     //aca envio el id al master
     handshake_worker_master(logger, id);
+
+    inicializar_memoria(tam_memoria, block_size, logger);
     
 
     pthread_t tid_master, tid_interpreter;
@@ -72,6 +79,7 @@ int main(int argc, char* argv[]) {
     pthread_join(tid_master, NULL);
     pthread_join(tid_interpreter, NULL);
 
+    liberar_memoria();
     config_destroy(config);
     log_destroy(logger);
     return 0;
