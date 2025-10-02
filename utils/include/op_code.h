@@ -34,7 +34,13 @@ typedef enum {
     OP_COMMIT,
     OP_READ_BLOCK,
     OP_WRITE_BLOCK,
-    OP_DELETE
+    OP_DELETE,
+
+    // MEMORIA
+    OP_READ,
+    OP_PEDIR_PAGINA
+    
+
     
 } op_code;
 

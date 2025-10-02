@@ -32,10 +32,13 @@ extern void* memoria_interna;        // malloc de TAM_MEMORIA
 extern t_bitarray* bitmap_marcos;       // bitmap de marcos libres/ocupados
 extern int cant_marcos;              // cantidad total de marcos
 extern int tam_marco;                // tamaño de cada marco
-extern t_dictionary* tablas;         // diccionario: "File:Tag" -> lista de páginas
+extern t_dictionary* tablas_paginas;         // diccionario: "File:Tag" -> lista de páginas
 
 
 // FUNCIONES
+
+// Leer config de memoria 
+void cargar_configuracion();
 
 // Inicializa la memoria principal
 void inicializar_memoria(int tam_memoria, int block_size, t_log* logger);
@@ -57,5 +60,18 @@ t_pagina* crear_pagina(char* file, char* tag, int nro_pagina);
 
 // Libera el espacio de memoria y las estrucutras administrativas
 void liberar_memoria(void);
+
+void liberar_tabla_paginas(void* tabla);
+
+void destruir_pagina(void* elem);
+
+// Por revisar //
+
+t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina);
+void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger);
+
+int reemplazar_pagina(void);
+
+
 
 #endif /* MEMORIA_H_ */
