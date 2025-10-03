@@ -3,10 +3,14 @@
 #include <string.h>
 #include <commons/string.h>
 #include <commons/bitarray.h> 
+#include <commons/collections/dictionary.h>
 #include <op_code.h>
 #include <protocolo.h>
 #include <socket_utils.h>
 #include <commons/config.h>
+#include <commons/temporal.h>
+#include <sys/time.h>
+
 
 
 // VARIABLES GLOBALES
@@ -18,17 +22,34 @@ int tam_marco = 0;
 t_dictionary* tablas_paginas = NULL;
 char* STORAGE_IP;
 int STORAGE_PUERTO;
+char* ALGORITMO_REEMPLAZO;
+extern t_log* logger;
+
+// Variables para algoritmos
+static int ciclo_clockm = 0;
+static t_pagina* victima_tmp = NULL;
 
 
 // FUNCIONES
 
-// LEER CONFIG MEMORIA
+// MANEJO DE TIEMPO PARA LRU // 
+int64_t obtener_timestamp_ms() {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    // Convierte segundos a milisegundos y suma los microsegundos convertidos a milisegundos
+    return ((int64_t)tv.tv_sec * 1000) + (tv.tv_usec / 1000); 
+}
 
+
+
+
+// LEER CONFIG MEMORIA
 
 void cargar_configuracion() {
     t_config* config = config_create("memoria.config");
     STORAGE_IP = strdup(config_get_string_value(config, "STORAGE_IP"));
     STORAGE_PUERTO = config_get_int_value(config, "STORAGE_PUERTO");
+    ALGORITMO_REEMPLAZO = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
     config_destroy(config);
 }
 
@@ -197,7 +218,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     pagina->presente = true;
     pagina->modificada = false;
     pagina->uso = true;
-    pagina->ultima_ref = temporal_gettime();
+    pagina->ultima_ref = obtener_timestamp_ms();
 
     marcar_marco(marco, true);
 
@@ -245,7 +266,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
 
         // Actualizar métricas y bits
         pagina->uso = true;
-        pagina->ultima_ref = temporal_gettime();
+        pagina->ultima_ref = obtener_timestamp_ms();
         bytes_leidos += bytes_a_leer;
     }
 
@@ -259,11 +280,207 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
     eliminar_paquete(paquete);
 }
 
+// Esxcritura en memoria //
+
+void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger) {
+    int bytes_escritos = 0;
+
+    while (bytes_escritos < tamanio) {
+        int nro_pagina = direccion_logica / tam_marco;
+        int desplazamiento = direccion_logica % tam_marco;
+
+        // Traigo o pido la página a Storage si no está
+        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina);
+        if (!pagina) {
+            log_error(logger, "No se pudo obtener la página %d de %s:%s", nro_pagina, file, tag);
+            return;
+        }
+
+        // Calcular cuánto escribir en esta página
+        int espacio_pagina = tam_marco - desplazamiento;
+        int bytes_a_escribir = (tamanio - bytes_escritos < espacio_pagina) ? (tamanio - bytes_escritos) : espacio_pagina;
+
+        // Copiar al marco real en memoria principal
+        void* destino = direccion_marco(pagina->marco) + desplazamiento;
+        memcpy(destino, buffer + bytes_escritos, bytes_a_escribir);
+
+        // Marcar como modificada
+        pagina->modificada = true;
+        pagina->uso = true;
+        pagina->ultima_ref = obtener_timestamp_ms();
+
+        log_info(logger, "WRITE %s:%s - Página %d (Marco %d) - Offset %d - %d bytes escritos",
+                 file, tag, nro_pagina, pagina->marco, desplazamiento, bytes_a_escribir);
+
+        // Avanzar
+        bytes_escritos += bytes_a_escribir;
+        direccion_logica += bytes_a_escribir;
+    }
+}
+
+
 
 // POR IMPLEMENTAR // 
 
 int reemplazar_pagina(void) {
-    // Por ahora devolvemos un marco fijo o un marco libre de prueba
-    // Implementar CLOCK-M o LRU
-    return obtener_marco_libre();
+    if (strcmp(ALGORITMO_REEMPLAZO, "LRU") == 0) {
+        return reemplazo_LRU();
+    } else if (strcmp(ALGORITMO_REEMPLAZO, "CLOCK-M") == 0) {
+        return reemplazo_CLOCKM();
+    } else {
+        log_error(logger, "Algoritmo de reemplazo desconocido: %s", ALGORITMO_REEMPLAZO);
+        return -1;
+    }
+}
+
+
+// ------------ALGORITMO LRU -------------------
+int reemplazo_LRU(void) {
+    t_pagina* victima = NULL;
+
+    void _buscar_victima(char* key, void* value) {
+        t_list* lista = (t_list*)value;
+        for (int i = 0; i < list_size(lista); i++) {
+            t_pagina* pag = list_get(lista, i);
+            if (pag->presente) {
+                if (!victima || pag->ultima_ref < victima->ultima_ref) {
+                    victima = pag;
+                }
+            }
+        }
+    }
+    dictionary_iterator(tablas_paginas, _buscar_victima);
+
+    if (!victima) return -1;
+
+    // Si está modificada 
+    if (victima->modificada) {
+        escribir_pagina_en_storage(victima);
+    }
+
+    int marco = victima->marco;
+
+    // Marcar como no presente
+    victima->presente = false;
+    victima->marco = -1;
+    victima->uso = false;
+
+    marcar_marco(marco, false);
+
+    return marco;
+}
+
+// ------------ALGORITMO CLOCK-M -------------------
+int reemplazo_CLOCKM(void) {
+    victima_tmp = NULL;  // global temporal
+    int marco = -1;
+
+    for (ciclo_clockm = 0; ciclo_clockm < 4 && !victima_tmp; ciclo_clockm++) {
+        dictionary_iterator(tablas_paginas, seleccionar_victima_clockm);
+    }
+
+    if (!victima_tmp) {
+        log_error(logger, "No se encontró víctima para reemplazo CLOCK-M");
+        return -1;
+    }
+
+    // Si estaba modificada -> escribir en Storage antes de sacarla
+    if (victima_tmp->modificada) {
+        escribir_pagina_en_storage(victima_tmp);
+        victima_tmp->modificada = false;
+    }
+
+    marco = victima_tmp->marco;
+
+    victima_tmp->presente = false;
+    victima_tmp->marco = -1;
+    victima_tmp->uso = 0;
+
+    marcar_marco(marco, false);
+
+    log_info(logger, "Reemplazo CLOCK-M: víctima = File:Tag=%s, nro_pagina=%d, marco=%d",
+             victima_tmp->file, victima_tmp->nro_pagina, marco);
+
+    return marco;
+}
+
+
+
+
+
+
+
+void seleccionar_victima_clockm(char* key, void* value) {
+    if (victima_tmp) return; // Ya encontramos una víctima
+
+    t_list* lista_paginas = (t_list*) value;
+
+    for (int i = 0; i < list_size(lista_paginas); i++) {
+        t_pagina* pag = list_get(lista_paginas, i);
+        if (!pag->presente) continue;
+
+        switch (ciclo_clockm) {
+            case 0: // Buscar U=0 M=0
+                if (pag->uso == 0 && pag->modificada == 0) {
+                    victima_tmp = pag;
+                    return;
+                }
+                break;
+
+            case 1: // Buscar U=0 M=1 y limpiar U
+                if (pag->uso == 0 && pag->modificada == 1) {
+                    victima_tmp = pag;
+                    return;
+                }
+                pag->uso = 0;
+                break;
+
+            case 2: // Otra vuelta buscando U=0 M=0
+                if (pag->uso == 0 && pag->modificada == 0) {
+                    victima_tmp = pag;
+                    return;
+                }
+                break;
+
+            case 3: // Otra vuelta buscando U=0 M=1 y limpiar U
+                if (pag->uso == 0 && pag->modificada == 1) {
+                    victima_tmp = pag;
+                    return;
+                }
+                pag->uso = 0;
+                break;
+        }
+    }
+}
+
+
+
+
+
+void escribir_pagina_en_storage(t_pagina* pagina) {
+    // 1. Conexión
+    int socket_storage = crear_conexion(STORAGE_IP, STORAGE_PUERTO);
+    if (socket_storage < 0) return;
+  
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_WRITE_PAGINA;
+    crear_buffer(paquete); 
+
+    // 3. Carga de datos al buffer
+    
+    cargar_string_buffer(paquete->buffer, pagina->file);
+    cargar_string_buffer(paquete->buffer, pagina->tag);
+    cargar_int_buffer(paquete->buffer, pagina->nro_pagina);
+
+    // Obtener la dirección y los bytes a enviar
+    void* dir = direccion_marco(pagina->marco);
+   
+    agregar_a_paquete(paquete, dir, tam_marco);
+
+    // 4. Envío y Liberación de Recursos
+    enviar_paquete(paquete, socket_storage);
+   
+    close(socket_storage); 
+    
+    eliminar_paquete(paquete);
 }

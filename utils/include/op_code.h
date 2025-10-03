@@ -38,7 +38,9 @@ typedef enum {
 
     // MEMORIA
     OP_READ,
-    OP_PEDIR_PAGINA
+    OP_PEDIR_PAGINA,
+    OP_WRITE_PAGINA
+
     
 
     

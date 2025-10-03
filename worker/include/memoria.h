@@ -34,7 +34,6 @@ extern int cant_marcos;              // cantidad total de marcos
 extern int tam_marco;                // tamaño de cada marco
 extern t_dictionary* tablas_paginas;         // diccionario: "File:Tag" -> lista de páginas
 
-
 // FUNCIONES
 
 // Leer config de memoria 
@@ -69,9 +68,16 @@ void destruir_pagina(void* elem);
 
 t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina);
 void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger);
+void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger);
 
 int reemplazar_pagina(void);
 
+// Algorimos de Reemplazo
+int reemplazar_pagina(void);
+int reemplazo_LRU(void);
+int reemplazo_CLOCKM(void);
+void seleccionar_victima_clockm(char* key, void* value);
 
+void escribir_pagina_en_storage(t_pagina* pagina);
 
 #endif /* MEMORIA_H_ */
