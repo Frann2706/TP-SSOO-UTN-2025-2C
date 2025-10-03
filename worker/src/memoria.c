@@ -26,8 +26,8 @@ char* ALGORITMO_REEMPLAZO;
 extern t_log* logger;
 
 // Variables para algoritmos
-static int ciclo_clockm = 0;
-static t_pagina* victima_tmp = NULL;
+static int puntero_clock = 0;
+t_pagina** tabla_marcos = NULL;
 
 
 // FUNCIONES
@@ -66,6 +66,7 @@ void inicializar_memoria(int tam_memoria, int block_size, t_log* logger) {
 
 
     tablas_paginas = dictionary_create();
+    tabla_marcos = calloc(cant_marcos, sizeof(t_pagina*));
 
     log_info(logger, "Memoria inicializada: %d bytes, %d marcos de %d bytes",
              tam_memoria, cant_marcos, tam_marco);
@@ -84,8 +85,11 @@ void marcar_marco(int nro_marco, bool ocupado) {
     if (nro_marco < 0 || nro_marco >= cant_marcos) return;
         if (ocupado) {
         bitarray_set_bit(bitmap_marcos, nro_marco); // Marcar como 1 (ocupado)
+        
     } else {
         bitarray_clean_bit(bitmap_marcos, nro_marco); // Marcar como 0 (libre)
+        tabla_marcos[nro_marco] = NULL;
+          
     }
 }
 
@@ -219,7 +223,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     pagina->modificada = false;
     pagina->uso = true;
     pagina->ultima_ref = obtener_timestamp_ms();
-
+    tabla_marcos[marco] = pagina;
     marcar_marco(marco, true);
 
     free(datos);
@@ -337,125 +341,109 @@ int reemplazar_pagina(void) {
 // ------------ALGORITMO LRU -------------------
 int reemplazo_LRU(void) {
     t_pagina* victima = NULL;
+    int marco_victima = -1;
 
-    void _buscar_victima(char* key, void* value) {
-        t_list* lista = (t_list*)value;
-        for (int i = 0; i < list_size(lista); i++) {
-            t_pagina* pag = list_get(lista, i);
-            if (pag->presente) {
-                if (!victima || pag->ultima_ref < victima->ultima_ref) {
-                    victima = pag;
-                }
+    // Iteramos solo sobre los marcos ocupados (1 a cant_marcos)
+    for (int i = 0; i < cant_marcos; i++) {
+        t_pagina* pag = tabla_marcos[i]; // Acceso directo a la página en el marco
+
+        if (pag != NULL && pag->presente) { // Doble check de seguridad
+            if (!victima || pag->ultima_ref < victima->ultima_ref) {
+                victima = pag;
+                marco_victima = i; // Guardamos el número de marco
             }
         }
     }
-    dictionary_iterator(tablas_paginas, _buscar_victima);
 
-    if (!victima) return -1;
+    if (!victima) return -1; // No debería pasar si hay que reemplazar
 
-    // Si está modificada 
+    // Si está modificada -> Write-Back (tu código actual)
     if (victima->modificada) {
         escribir_pagina_en_storage(victima);
+        victima->modificada = false;
     }
 
-    int marco = victima->marco;
+    // El marco a retornar es el que ya encontramos
+    int marco = victima->marco; // o marco_victima
 
-    // Marcar como no presente
+    // Marcar como no presente y liberar en el bitmap/tabla_marcos
     victima->presente = false;
     victima->marco = -1;
-    victima->uso = false;
+    victima->uso = false; // Se limpia el bit de uso también
 
-    marcar_marco(marco, false);
+    marcar_marco(marco, false); // Limpia el bitarray y pone tabla_marcos[marco] = NULL
 
     return marco;
 }
 
 // ------------ALGORITMO CLOCK-M -------------------
 int reemplazo_CLOCKM(void) {
-    victima_tmp = NULL;  // global temporal
-    int marco = -1;
+    t_pagina* victima = NULL;
 
-    for (ciclo_clockm = 0; ciclo_clockm < 4 && !victima_tmp; ciclo_clockm++) {
-        dictionary_iterator(tablas_paginas, seleccionar_victima_clockm);
+    for (int ciclo = 0; ciclo < 4; ciclo++) {
+        for (int i = 0; i < cant_marcos; i++) {
+            // Mueve el puntero y lo hace circular
+            int marco_actual = (puntero_clock + i) % cant_marcos;
+            t_pagina* pag = tabla_marcos[marco_actual];
+
+            if (pag == NULL || !pag->presente) {
+                continue; // Saltar marcos libres
+            }
+            
+            // bit uso modif
+            bool U = pag->uso;
+            bool M = pag->modificada;
+
+            if (ciclo < 2) { // Pasadas 0 y 1
+                
+                // Si encontramos (0, X)
+                if (!U) {
+                    if (!M) { // Caso 1: U=0, M=0
+                        victima = pag;
+                        puntero_clock = (marco_actual + 1) % cant_marcos; // Avanza el puntero
+                        goto reemplazar; 
+                    } else { // Caso 2: U=0, M=1
+                        if (ciclo == 1) {
+                            victima = pag;
+                            puntero_clock = (marco_actual + 1) % cant_marcos;
+                            goto reemplazar;
+                        }
+                    }
+                }
+                
+                // Si encontramos U=1, en el ciclo 1 (segunda pasada), limpiamos U.
+                if (U && ciclo == 1) {
+                    pag->uso = false;
+                }
+            } else { 
+            }
+        }
     }
 
-    if (!victima_tmp) {
-        log_error(logger, "No se encontró víctima para reemplazo CLOCK-M");
+reemplazar:; // nombre para salir del bucle
+    if (!victima) {
+        // Si no encuentra victima en todo el ciclo hay algun error
         return -1;
     }
 
-    // Si estaba modificada -> escribir en Storage antes de sacarla
-    if (victima_tmp->modificada) {
-        escribir_pagina_en_storage(victima_tmp);
-        victima_tmp->modificada = false;
+    int marco = victima->marco;
+
+    // Si está modificada escribo 
+    if (victima->modificada) {
+        escribir_pagina_en_storage(victima);
+        victima->modificada = false;
     }
 
-    marco = victima_tmp->marco;
-
-    victima_tmp->presente = false;
-    victima_tmp->marco = -1;
-    victima_tmp->uso = 0;
-
-    marcar_marco(marco, false);
-
-    log_info(logger, "Reemplazo CLOCK-M: víctima = File:Tag=%s, nro_pagina=%d, marco=%d",
-             victima_tmp->file, victima_tmp->nro_pagina, marco);
+    // Limpieza de metadata
+    victima->presente = false;
+    victima->marco = -1;
+    victima->uso = false;
+    
+    // Limpieza del marco físico
+    marcar_marco(marco, false); // Limpia bitarray y tabla_marcos[marco] = NULL
 
     return marco;
 }
-
-
-
-
-
-
-
-void seleccionar_victima_clockm(char* key, void* value) {
-    if (victima_tmp) return; // Ya encontramos una víctima
-
-    t_list* lista_paginas = (t_list*) value;
-
-    for (int i = 0; i < list_size(lista_paginas); i++) {
-        t_pagina* pag = list_get(lista_paginas, i);
-        if (!pag->presente) continue;
-
-        switch (ciclo_clockm) {
-            case 0: // Buscar U=0 M=0
-                if (pag->uso == 0 && pag->modificada == 0) {
-                    victima_tmp = pag;
-                    return;
-                }
-                break;
-
-            case 1: // Buscar U=0 M=1 y limpiar U
-                if (pag->uso == 0 && pag->modificada == 1) {
-                    victima_tmp = pag;
-                    return;
-                }
-                pag->uso = 0;
-                break;
-
-            case 2: // Otra vuelta buscando U=0 M=0
-                if (pag->uso == 0 && pag->modificada == 0) {
-                    victima_tmp = pag;
-                    return;
-                }
-                break;
-
-            case 3: // Otra vuelta buscando U=0 M=1 y limpiar U
-                if (pag->uso == 0 && pag->modificada == 1) {
-                    victima_tmp = pag;
-                    return;
-                }
-                pag->uso = 0;
-                break;
-        }
-    }
-}
-
-
-
-
 
 void escribir_pagina_en_storage(t_pagina* pagina) {
     // 1. Conexión

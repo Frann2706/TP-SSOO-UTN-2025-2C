@@ -33,6 +33,8 @@ extern t_bitarray* bitmap_marcos;       // bitmap de marcos libres/ocupados
 extern int cant_marcos;              // cantidad total de marcos
 extern int tam_marco;                // tamaño de cada marco
 extern t_dictionary* tablas_paginas;         // diccionario: "File:Tag" -> lista de páginas
+extern t_pagina** tabla_marcos; // Array de paginas en memoria para implementar algoritmos de reemplazo mas facil 
+
 
 // FUNCIONES
 
@@ -76,7 +78,7 @@ int reemplazar_pagina(void);
 int reemplazar_pagina(void);
 int reemplazo_LRU(void);
 int reemplazo_CLOCKM(void);
-void seleccionar_victima_clockm(char* key, void* value);
+
 
 void escribir_pagina_en_storage(t_pagina* pagina);
 
