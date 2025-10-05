@@ -38,9 +38,6 @@ extern t_pagina** tabla_marcos; // Array de paginas en memoria para implementar 
 
 // FUNCIONES
 
-// Leer config de memoria 
-void cargar_configuracion();
-
 // Inicializa la memoria principal
 void inicializar_memoria(int tam_memoria, int block_size, t_log* logger);
 

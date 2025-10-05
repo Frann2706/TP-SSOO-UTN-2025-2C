@@ -16,7 +16,7 @@ typedef struct{
     t_list* instrucciones;
 } t_query_data;
 
-void handshake_worker_storage(t_log* logger);
+void handshake_worker_storage(t_log* logger, char* identificador);
 void handshake_worker_master(t_log* logger, char* identificador);
 
 t_query recibir_query(int socket_master);

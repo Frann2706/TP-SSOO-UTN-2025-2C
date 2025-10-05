@@ -20,10 +20,11 @@ t_bitarray* bitmap_marcos = NULL;
 int cant_marcos = 0;
 int tam_marco = 0;
 t_dictionary* tablas_paginas = NULL;
-char* STORAGE_IP;
-int STORAGE_PUERTO;
-char* ALGORITMO_REEMPLAZO;
+extern char* ip_storage;
+extern int puerto_storage;
+extern char* algoritmo;
 extern t_log* logger;
+extern int socket_storage;
 
 // Variables para algoritmos
 static int puntero_clock = 0;
@@ -40,20 +41,6 @@ int64_t obtener_timestamp_ms() {
     return ((int64_t)tv.tv_sec * 1000) + (tv.tv_usec / 1000); 
 }
 
-
-
-
-// LEER CONFIG MEMORIA
-
-void cargar_configuracion() {
-    t_config* config = config_create("memoria.config");
-    STORAGE_IP = strdup(config_get_string_value(config, "STORAGE_IP"));
-    STORAGE_PUERTO = config_get_int_value(config, "STORAGE_PUERTO");
-    ALGORITMO_REEMPLAZO = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
-    config_destroy(config);
-}
-
-
 void inicializar_memoria(int tam_memoria, int block_size, t_log* logger) {
     tam_marco = block_size;
     cant_marcos = tam_memoria / block_size;
@@ -64,12 +51,10 @@ void inicializar_memoria(int tam_memoria, int block_size, t_log* logger) {
     void* bitarray_mem = calloc(bytes_bitmap, 1);
     bitmap_marcos = bitarray_create_with_mode(bitarray_mem, bytes_bitmap, LSB_FIRST);
 
-
     tablas_paginas = dictionary_create();
     tabla_marcos = calloc(cant_marcos, sizeof(t_pagina*));
 
-    log_info(logger, "Memoria inicializada: %d bytes, %d marcos de %d bytes",
-             tam_memoria, cant_marcos, tam_marco);
+    log_info(logger, "Memoria inicializada: %d bytes, %d marcos de %d bytes", tam_memoria, cant_marcos, tam_marco);
 }
 
 int obtener_marco_libre() {
@@ -167,14 +152,6 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
         // Página ya está en memoria
         return pagina;
     }
-
-    // No está → solicitar a Storage
-    // ----------------------------------
-    int socket_storage = crear_conexion(STORAGE_IP, STORAGE_PUERTO);
-    if (socket_storage < 0) {
-        return NULL;
-    }
-
     // Crear paquete READ página
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_PEDIR_PAGINA; // definir en op_code.h
@@ -191,11 +168,9 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     int size;
     void* datos = recibir_buffer(&size, socket_storage);
     if (!datos || size <= 0) {
-        close(socket_storage);
         return NULL;
     }
 
-    close(socket_storage);
 
     // Crear página si no existe
     if (!pagina) {
@@ -327,12 +302,12 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
 // POR IMPLEMENTAR // 
 
 int reemplazar_pagina(void) {
-    if (strcmp(ALGORITMO_REEMPLAZO, "LRU") == 0) {
+    if (strcmp(algoritmo, "LRU") == 0) {
         return reemplazo_LRU();
-    } else if (strcmp(ALGORITMO_REEMPLAZO, "CLOCK-M") == 0) {
+    } else if (strcmp(algoritmo, "CLOCK-M") == 0) {
         return reemplazo_CLOCKM();
     } else {
-        log_error(logger, "Algoritmo de reemplazo desconocido: %s", ALGORITMO_REEMPLAZO);
+        log_error(logger, "Algoritmo de reemplazo desconocido: %s", algoritmo);
         return -1;
     }
 }
@@ -447,9 +422,6 @@ reemplazar:; // nombre para salir del bucle
 
 void escribir_pagina_en_storage(t_pagina* pagina) {
     // 1. Conexión
-    int socket_storage = crear_conexion(STORAGE_IP, STORAGE_PUERTO);
-    if (socket_storage < 0) return;
-  
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_WRITE_PAGINA;
     crear_buffer(paquete); 
@@ -467,8 +439,6 @@ void escribir_pagina_en_storage(t_pagina* pagina) {
 
     // 4. Envío y Liberación de Recursos
     enviar_paquete(paquete, socket_storage);
-   
-    close(socket_storage); 
     
     eliminar_paquete(paquete);
 }

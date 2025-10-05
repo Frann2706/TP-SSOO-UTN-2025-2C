@@ -22,6 +22,23 @@ int mkdir_si_no_existe(char* dir) {
     return 0;
 }
 
+
+
+// Variables globales de la config
+extern char* punto_montaje;
+extern t_log* logger;
+extern bool fresh_start;
+extern int block_size;
+extern int fs_size;
+extern bool fresh_start;
+extern int retardo_operacion;
+extern int retardo_aceso_bloque;
+
+// Variables globales seteadas aca
+int cant_bloques = 0;
+t_storage_fs* fs = NULL;
+t_bitarray* bitmap = NULL;
+
 int setear_o_usar_fs() {
     if (!logger || !punto_montaje || fs_size <= 0 || block_size <= 0) {
         if (logger) log_error(logger, "Parámetros inválidos en setear_o_usar_fs");

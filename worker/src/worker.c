@@ -18,13 +18,25 @@ extern t_dictionary* dic_query_data;
 
 pthread_mutex_t mutex_query_data = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
-// RECORDATORIO LUCHO: AGREGAR QUE MANDE TMB EL WORKER_ID A STORAGE
-void handshake_worker_storage(t_log* logger){
-    int cod_op;
-    cod_op = HANDSHAKE_STORAGE;
-    send(socket_storage, &cod_op, sizeof(int),0);
 
-    cod_op = recibir_operacion(socket_storage, logger);
+void handshake_worker_storage(t_log* logger, char* identificador){
+    t_paquete *paquete = malloc(sizeof(t_paquete));
+
+	paquete->codigo_operacion = HANDSHAKE_STORAGE;
+	paquete->buffer = malloc(sizeof(t_buffer));
+	paquete->buffer->size = strlen(identificador) + 1;
+	paquete->buffer->stream = malloc(paquete->buffer->size);
+	memcpy(paquete->buffer->stream, identificador, paquete->buffer->size);
+
+	int bytes = paquete->buffer->size + 2 * sizeof(int);
+
+	void *a_enviar = serializar_paquete(paquete, bytes);
+
+	send(socket_master, a_enviar, bytes, 0);
+    free(a_enviar);
+	eliminar_paquete(paquete);
+    
+    int cod_op = recibir_operacion(socket_storage, logger);
     if (cod_op != HANDSHAKE_WORKER){
         log_error(logger, "No recibí handshake de Storage");
         exit(EXIT_FAILURE);
@@ -96,12 +108,10 @@ t_list* cargar_instrucciones(char* path_script, t_log* logger) {
         string_trim_right(&linea_procesada);
 
         if (linea_procesada[0] != '\0') { // por las dudas, evitamos vacías
-        list_add(instrucciones, linea_procesada); 
-    } else {
-        free(linea_procesada);  // liberar si está vacía
-    }
-
-
+            list_add(instrucciones, linea_procesada); 
+        } else {
+            free(linea_procesada);  // liberar si está vacía
+        }
     }
 
     if (linea) free(linea);
@@ -556,6 +566,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
 }
 
 // ======= ESTAS SON TODAS LAS INSTRUCCION Q HAY + ACLARACION DE A QUIEN AFECTA (memoria interna/storage) =======
+//Create terminado
 void storage_create(char* nombre_archivo, char* nombre_tag, int query_id){
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_CREATE;
@@ -569,10 +580,15 @@ void storage_create(char* nombre_archivo, char* nombre_tag, int query_id){
 
     eliminar_paquete(paquete);
 
-    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
+    int cod_op = recibir_operacion(socket_storage, logger);
+    if(cod_op != LISTO_OK){
+        log_error(logger, "WTF AMIGO QUE MANDASTE");
+        exit(EXIT_FAILURE);
+    }
     
 }
 
+//Truncate terminado
 void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id){
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_TRUNCATE;
@@ -587,7 +603,11 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
 
     eliminar_paquete(paquete);
 
-    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
+    int cod_op = recibir_operacion(socket_storage, logger);
+    if(cod_op != LISTO_OK){
+        log_error(logger, "WTF AMIGO QUE MANDASTE");
+        exit(EXIT_FAILURE);
+    }
 
 }
 
@@ -599,6 +619,7 @@ void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, in
 
 }
 
+//Tag terminado
 void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, int query_id){
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_TAG;
@@ -614,11 +635,17 @@ void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, i
 
     eliminar_paquete(paquete);
 
-    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
-    
+    int cod_op = recibir_operacion(socket_storage, logger);
+    if(cod_op != LISTO_OK){
+        log_error(logger, "WTF AMIGO QUE MANDASTE");
+        exit(EXIT_FAILURE);
+    }
+
 }
 
 void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
+    // Hago flush de las paginas y dsps mando commit
+
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_COMMIT;
     crear_buffer(paquete); 
@@ -639,6 +666,7 @@ void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id){
 
 }
 
+//Delete terminado
 void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id){
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_DELETE;
@@ -652,7 +680,10 @@ void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id){
 
     eliminar_paquete(paquete);
 
-    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
-
+    int cod_op = recibir_operacion(socket_storage, logger);
+    if(cod_op != LISTO_OK){
+        log_error(logger, "WTF AMIGO QUE MANDASTE");
+        exit(EXIT_FAILURE);
+    }
 
 }

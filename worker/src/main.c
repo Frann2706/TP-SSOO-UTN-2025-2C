@@ -9,12 +9,10 @@
 #include <worker.h>
 #include <thread_listener.h>
 #include <thread_interpreter.h>
+#include <memoria.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <semaphore.h>
-#include "memoria.h"
-
-
 
 
 int socket_storage;
@@ -23,13 +21,15 @@ t_log* logger;
 
 char* ip_master;
 int puerto_master;
+
 char* ip_storage;
 int puerto_storage;
+char* algoritmo;
 
 int block_size;
 int tam_memoria;
 int retardo_memoria;
-char* algoritmo;
+
 char* path_queries;
 
 t_dictionary* dic_query_data;
@@ -48,7 +48,9 @@ int main(int argc, char* argv[]) {
     char* config_path = argv[1];
     char* id = argv[2];
 
-    logger = iniciar_logger("Worker.log", "WORKER", LOG_LEVEL_INFO);
+    char log_filename[256];
+    sprintf(log_filename, "worker_%s.log", id);
+    logger = iniciar_logger(log_filename, "CPU", LOG_LEVEL_INFO);
     t_config* config = leer_config("confWorker.cfg", logger);
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
@@ -58,13 +60,11 @@ int main(int argc, char* argv[]) {
     leer_configuracion(config);
     cargar_estructuras();
 
-    
-
     socket_storage = crear_conexion(ip_storage, puerto_storage);
     socket_master = crear_conexion(ip_master, puerto_master);
 
     //aca envio nada y me devuelve el storage
-    handshake_worker_storage(logger);
+    handshake_worker_storage(logger, id);
 
     //aca envio el id al master
     handshake_worker_master(logger, id);

@@ -12,6 +12,15 @@
 #include <structs.h>
 #include <variables_globales.h>
 
+// Variables globales de config
+char* punto_montaje = NULL;
+t_log* logger;
+bool fresh_start = false;
+int block_size = 0;
+int fs_size = 0;
+int retardo_operacion = 0;
+int retardo_aceso_bloque = 0;
+
 int main(int argc, char* argv[]) {
     /*
     // Buenas gente leyendo esto, esto lo hago xq 
@@ -62,20 +71,12 @@ int main(int argc, char* argv[]) {
     fs_size = config_get_int_value(super, "FS_SIZE");
     block_size = config_get_int_value(super, "BLOCK_SIZE");
 
-    //cant_bloques = fs_size / block_size;
-
     //Aca se debería setear el file system
     int resultado = setear_o_usar_fs();
     if (resultado != 0) {
         log_error(logger, "Error al inicializar el FS");
         return resultado;
     }
-
-    int numero = setear_o_usar_fs();
-    if(numero != 0){
-        log_info(logger, "QUE PASO Q NO SE HIZO EL FILE SYSTEM");
-    }
-
 
     iniciar_servidor_storage(logger, puerto_escucha);
 

@@ -89,8 +89,6 @@ void* thread_interpreter(void* arg){
             continue;
         }
 
-        int error = 0;
-
         while (pc_inicial < total){
 
             if (flag_desalojo_atomico){
