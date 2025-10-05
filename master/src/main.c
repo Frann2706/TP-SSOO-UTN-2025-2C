@@ -16,7 +16,7 @@
 t_list* g_workers  = NULL;
 t_dictionary* g_qc_by_sock = NULL;
 t_dictionary* g_exec_by_worker = NULL;
-t_queue* g_ready_fifo;
+t_list* g_ready;
 
 t_log* logger;
 char* algoritmo;

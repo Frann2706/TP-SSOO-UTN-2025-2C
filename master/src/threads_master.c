@@ -23,7 +23,7 @@ extern pthread_mutex_t mutex_ready;
 extern t_list*       g_workers;         // lista de (t_worker*)
 extern t_dictionary* g_exec_by_worker;  // key "<sock>", val (t_qc_query*)
 extern t_dictionary* g_qc_by_sock; 
-extern t_queue* g_ready_fifo;
+extern t_list* g_ready;
 
 /* ========= Handler por cliente ========= */
 
@@ -260,7 +260,7 @@ void* atender_cliente(void* arg) {
                 // 4) re-encolar la query en READY (NO se toca g_qc_by_sock)
                 if (q) {
                     pthread_mutex_lock(&mutex_ready);
-                    queue_push(g_ready_fifo, q);
+                    list_add(g_ready, q);
                     pthread_mutex_unlock(&mutex_ready);
                     sem_post(&sem_query_ready);
                     log_info(logger, "## WTF_ERROR: qid=%d reencolada en READY con pc=%d", qid, pc);

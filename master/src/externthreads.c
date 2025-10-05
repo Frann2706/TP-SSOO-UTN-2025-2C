@@ -19,7 +19,7 @@
 extern t_list* g_workers;    // lista de t_worker*
 extern t_dictionary* g_qc_by_sock;   // diccionario de t_qc_query*
 extern t_dictionary* g_exec_by_worker; //En duda, lo pruebo como diccionario aparte de worker
-extern t_queue* g_ready_fifo;
+extern t_list* g_ready;
 
 extern sem_t sem_worker_libre;
 extern sem_t sem_query_ready;
@@ -99,7 +99,7 @@ void registrar_qc_query(int qc_sock, char* path, int prioridad, t_log* logger) {
         q->path, q->prioridad, q->query_id, nmulti);
 
     pthread_mutex_lock(&mutex_ready);
-    queue_push(g_ready_fifo, q); 
+    list_add(g_ready, q); 
     pthread_mutex_unlock(&mutex_ready);
     sem_post(&sem_query_ready);
 }
@@ -177,7 +177,7 @@ t_qc_query* buscar_qc_por_sock(int qc_sock) {
     return res;
 }
 
-t_qc_query* buscar_qc_por_id(int query_id) {
+t_qc_query* buscar_qc_por_id(int query_id) { //Lista global de queries
     if (!g_qc_by_sock) return NULL;
     t_list* keys = dictionary_keys(g_qc_by_sock);
     t_qc_query* res = NULL;
@@ -197,18 +197,18 @@ void intentar_despachar(t_log* logger) {
     pthread_mutex_lock(&mutex_qc_inbox);
 
     if (!g_workers || list_size(g_workers) == 0 ||
-        !g_ready_fifo || queue_is_empty(g_ready_fifo)) {
+        !g_ready || list_is_empty(g_ready)) {
         pthread_mutex_unlock(&mutex_qc_inbox);
         pthread_mutex_unlock(&mutex_workers);
         return;
     }
 
-    for (int i = 0; i < list_size(g_workers) && !queue_is_empty(g_ready_fifo); i++) {
+    for (int i = 0; i < list_size(g_workers) && !list_is_empty(g_ready); i++) {
         t_worker* w = list_get(g_workers, i);
         if (!w) continue;
 
-        if (w->current_qid == -1 && !queue_is_empty(g_ready_fifo)) {
-            t_qc_query* q = queue_pop(g_ready_fifo);
+        if (w->current_qid == -1 && !list_is_empty(g_ready)) {
+            t_qc_query* q = list_get(g_ready,0);
             if (!q) break;
 
             // Enviar a ejecutar: [QID][PATH][PC]
