@@ -15,14 +15,6 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #include <structs.h>
-#include <variables_globales.h>
-
-int mkdir_si_no_existe(char* dir) {
-    if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
-    return 0;
-}
-
-
 
 // Variables globales de la config
 extern char* punto_montaje;
@@ -37,7 +29,11 @@ extern int retardo_aceso_bloque;
 // Variables globales seteadas aca
 int cant_bloques = 0;
 t_storage_fs* fs = NULL;
-t_bitarray* bitmap = NULL;
+
+int mkdir_si_no_existe(char* dir) {
+    if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
+    return 0;
+}
 
 int setear_o_usar_fs() {
     if (!logger || !punto_montaje || fs_size <= 0 || block_size <= 0) {
@@ -408,24 +404,15 @@ int actualizar_metadata_config(char* path_metadata, int nuevo_tamanio, char* blo
     return 0;
 }
 
-char* recibir_string_desde_lista(t_list* valores, int idx) {
-    return strdup((char*)list_get(valores, idx));
-}
-
-int recibir_int_desde_lista(t_list* valores, int idx) {
-    int valor;
-    memcpy(&valor, list_get(valores, idx), sizeof(int));
-    return valor;
-}
 
 // Auxiliar para obtener el path de metadata de un File:Tag
 char* path_metadata(char* file, char* tag) {
-    return string_from_format("%s/fs/files/%s/%s/metadata.cfg", punto_montaje, file, tag);
+    return string_from_format("%s/files/%s/%s/metadata.cfg", punto_montaje, file, tag);
 }
 
 // Auxiliar para crear el directorio de un File:Tag 
 void crear_directorio_file_tag(char* file, char* tag) {
-    char* dir_file = string_from_format("%s/fs/files/%s", punto_montaje, file);
+    char* dir_file = string_from_format("%s/files/%s", punto_montaje, file);
     char* dir_tag  = string_from_format("%s/%s", dir_file, tag);
     mkdir_si_no_existe(dir_file);
     mkdir_si_no_existe(dir_tag);
@@ -434,10 +421,12 @@ void crear_directorio_file_tag(char* file, char* tag) {
 }
 
 // Asignar bloques físicos a un File:Tag para alcanzar el nuevo tamaño
-void asignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, uint32_t block_size, t_bitarray* bitmap, uint32_t total_blocks) {
+void asignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, int block_size, t_bitarray* bitmap, int total_blocks) {
     pthread_mutex_lock(&(fs->mutex_bitmap));
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
     if (nuevos_bloques <= meta->block_count) return;
+
+    fs->block_count;
 
     meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
     for (uint32_t i = meta->block_count; i < nuevos_bloques; ++i) {
@@ -457,7 +446,7 @@ void asignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, 
 }
 
 // Desasignar bloques físicos sobrantes de un File:Tag
-void desasignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamanio, t_bitarray* bitmap, uint32_t block_size) {
+void desasignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, t_bitarray* bitmap, int block_size) {
     pthread_mutex_lock(&(fs->mutex_bitmap));
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
     if (nuevos_bloques >= meta->block_count) return;
@@ -472,7 +461,7 @@ void desasignar_bloques_logicos(t_file_tag_metadata* meta, uint32_t nuevo_tamani
 }
 
 // Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
-void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, uint32_t block_size) {
+void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, int block_size) {
     for (uint32_t i = 0; i < meta_src->block_count; ++i) {
         char src_block_path[256], dst_block_path[256];
         snprintf(src_block_path, sizeof(src_block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, meta_src->block_numbers[i]);
@@ -495,7 +484,7 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
 }
 
 // Leer datos de un bloque físico de un File:Tag
-void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, int block_size) {
     pthread_mutex_lock(&(fs->mutex_metadata));
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
@@ -513,7 +502,7 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
 }
 
 // Escribir datos en un bloque físico de un File:Tag
-void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, uint32_t block_size) {
+void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size) {
     pthread_mutex_lock(&(fs->mutex_bitmap));
     pthread_mutex_lock(&(fs->mutex_metadata));
     int bloque_idx = base_direccion / block_size;

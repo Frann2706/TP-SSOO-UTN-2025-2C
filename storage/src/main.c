@@ -10,7 +10,6 @@
 #include <handlers.h>
 #include <storage.h>
 #include <structs.h>
-#include <variables_globales.h>
 
 // Variables globales de config
 char* punto_montaje = NULL;

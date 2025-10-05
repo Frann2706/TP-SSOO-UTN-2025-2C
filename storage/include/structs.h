@@ -1,8 +1,6 @@
 #ifndef STRUCTS_H
 #define STRUCTS_H
 
-#pragma once
-
 #include <commons/config.h>
 #include <commons/log.h>
 #include <commons/bitarray.h>
@@ -19,17 +17,6 @@ typedef enum {
     WORK_IN_PROGRESS,
     COMMITED
 } t_file_tag_state;
-
-// Configuración principal del módulo Storage
-typedef struct {
-    char* punto_montaje;            // Path raíz del FS
-    uint32_t puerto_escucha;        // Puerto para conexión de Workers
-    bool fresh_start;               // Indica si inicializa desde cero
-    uint32_t retardo_operacion;     // ms para cada operación
-    uint32_t retardo_acceso_bloque; // ms por acceso a bloque
-    t_log* logger;                  // Logger de commons
-    char* log_level;                // Nivel de log
-} t_storage_config;
 
 // Estructura principal del FileSystem
 typedef struct {

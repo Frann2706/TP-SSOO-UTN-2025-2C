@@ -10,7 +10,6 @@
 #include <handlers.h>
 #include <pthread.h>
 #include <semaphore.h>
-#include <variables_globales.h>
 
 //acepta conexiones, inicia un hilo por cliente
 

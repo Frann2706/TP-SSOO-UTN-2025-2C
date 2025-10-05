@@ -7,8 +7,21 @@
 #include <protocolo.h>
 #include <commons/config.h>
 #include <structs.h>
-#include <variables_globales.h>
 #include <storage.h>
+
+extern char* punto_montaje;
+extern t_log* logger;
+extern bool fresh_start;
+extern int block_size;
+extern int fs_size;
+extern bool fresh_start;
+extern int retardo_operacion;
+extern int retardo_aceso_bloque; 
+
+// Variables globales seteadas aca
+extern int cant_bloques;
+extern t_storage_fs* fs;
+
 
 // CREATE
 void handle_create(int socket_cliente, t_log* logger) {
@@ -52,7 +65,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     free(path);
 
     // mandamos la confirmacion y liberamos la lista 
-    int resultado_ok = 1;
+    int resultado_ok = LISTO_OK;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
 
     list_destroy_and_destroy_elements(valores, free);
@@ -103,11 +116,12 @@ void handle_truncate(int socket_cliente, t_log* logger) {
     // carga la metadata existente 
     t_file_tag_metadata_load(path, meta);
 
-    if (nuevo_tamanio > meta->size)
-        asignar_bloques_logicos(meta, nuevo_tamanio, block_size, bitmap, cant_bloques);
-    else
-        desasignar_bloques_logicos(meta, nuevo_tamanio, bitmap, block_size);
-
+    if (nuevo_tamanio > meta->size){
+        asignar_bloques_logicos(meta, nuevo_tamanio, block_size, fs->bitmap, cant_bloques);
+    } else {
+        desasignar_bloques_logicos(meta, nuevo_tamanio, fs->bitmap, block_size);
+    }
+        
     // actualizar tamaño
     meta->size = nuevo_tamanio;
 
@@ -117,7 +131,7 @@ void handle_truncate(int socket_cliente, t_log* logger) {
     free(path);
 
     // mandamos la confirmacion y liberamos la lista 
-    int resultado_ok = 1;
+    int resultado_ok = LISTO_OK;
     if (send(socket_cliente, &resultado_ok, sizeof(int), 0) <= 0) {
         log_error(logger, "handle_truncate: fallo al enviar respuesta");
     }
@@ -217,14 +231,13 @@ void handle_tag(int socket_cliente, t_log* logger) {
     free(path_src);
     free(path_dst);
 
-    int resultado_ok = 1;
+    int resultado_ok = LISTO_OK;
     if (send(socket_cliente, &resultado_ok, sizeof(int), 0) <= 0) {
         log_error(logger, "handle_tag: fallo al enviar respuesta");
     }
 
     list_destroy_and_destroy_elements(valores, free);
 }
-
 
 // COMMIT
 void handle_commit(int socket_cliente, t_log* logger) {
@@ -274,7 +287,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
     free(path);
 
     // Responder OK al cliente
-    int resultado_ok = 1;
+    int resultado_ok = LISTO_OK;
     if (send(socket_cliente, &resultado_ok, sizeof(int), 0) <= 0) {
         log_error(logger, "handle_commit: fallo al enviar respuesta");
     }
@@ -345,7 +358,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
     free(dir_tag);
     free(path);
 
-    int resultado_ok = 1;
+    int resultado_ok = LISTO_OK;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
 
     // Libero memoria de la lista y sus elementos
@@ -356,9 +369,22 @@ void handle_delete(int socket_cliente, t_log* logger) {
 // HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger) {
     log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
-    int cod_op = HANDSHAKE_WORKER;
-    send(socket_cliente, &cod_op, sizeof(int), 0); 
+    t_list* args = recibir_paquete(socket_cliente);
 
-    int block_size = 4096; // TODO: obtener de config real
-    send(socket_cliente, &block_size, sizeof(int), 0);
+    char* id = list_get(args, 0);
+     
+    // Crear basura DE LISTA O ALGO DE WOREKRs
+
+    list_destroy_and_destroy_elements(args, free);
+
+
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = HANDSHAKE_WORKER;
+    crear_buffer(paquete); 
+
+    cargar_int_buffer(paquete->buffer, block_size);
+
+    enviar_paquete(paquete, socket_cliente);
+
+    eliminar_paquete(paquete);
 }

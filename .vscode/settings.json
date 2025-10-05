@@ -11,6 +11,8 @@
         "planificadores.h": "c",
         "dictionary.h": "c",
         "socket.h": "c",
-        "mman.h": "c"
+        "mman.h": "c",
+        "variables_globales.h": "c",
+        "queue.h": "c"
     }
 }

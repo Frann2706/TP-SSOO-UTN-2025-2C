@@ -2,7 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include <variables_globales.h>
+
+extern t_storage_fs* fs;
 
 // Crea una metadata vacía para un File:Tag
 t_file_tag_metadata* t_file_tag_metadata_create(char* file_name, char* tag_name) {
