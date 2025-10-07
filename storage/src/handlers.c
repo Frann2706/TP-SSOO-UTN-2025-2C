@@ -369,14 +369,10 @@ void handle_delete(int socket_cliente, t_log* logger) {
 // HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger) {
     log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
-    t_list* args = recibir_paquete(socket_cliente);
-
-    char* id = list_get(args, 0);
-     
+    char* id = recibir_nombre(socket_cliente, logger);
+    
+    log_info(logger, "se conectó el worker con id %s", id);
     // Crear basura DE LISTA O ALGO DE WOREKRs
-
-    list_destroy_and_destroy_elements(args, free);
-
 
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = HANDSHAKE_WORKER;

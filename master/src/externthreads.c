@@ -50,7 +50,10 @@ void registrar_worker(int sock, char* ident, t_log* logger) {
     w->current_qid = -1;
     list_add(g_workers, w);
     sem_post(&sem_worker_libre);
-    if (logger) log_info(logger, "## Se conecta el Worker %s (sock=%d)", w->id, w->sock);
+    if (logger) {
+        log_info(logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", w->id , cantidad_workers());
+    }
+    
 }
 
 

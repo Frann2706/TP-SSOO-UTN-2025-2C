@@ -13,7 +13,8 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <semaphore.h>
-
+#include <time.h>
+#include <unistd.h>
 
 int socket_storage;
 int socket_master;

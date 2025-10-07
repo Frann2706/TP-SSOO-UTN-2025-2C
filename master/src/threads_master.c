@@ -27,7 +27,6 @@ extern t_list* g_ready;
 
 /* ========= Handler por cliente ========= */
 
-
 void* atender_cliente(void* arg) {
     t_args_cliente* a = (t_args_cliente*)arg;
     int   sock   = a->socket_cliente;
@@ -40,152 +39,152 @@ void* atender_cliente(void* arg) {
         int op = recibir_operacion(sock, logger);
         
         if (op == -1) {
-    if (rol == 2) {
-        // === Desconexión de Query Control ===
-        // 1) obtener su query
-        t_qc_query* q = buscar_qc_por_sock(sock);
-        if (q) {
-            // 2) ver si está en READY (removerla y finalizarla) o en EXEC (desalojar EXIT)
-            int estaba_en_ready = 0;
+            if (rol == 2) {
+                // === Desconexión de Query Control ===
+                // 1) obtener su query
+                t_qc_query* q = buscar_qc_por_sock(sock);
+                if (q) {
+                    // 2) ver si está en READY (removerla y finalizarla) o en EXEC (desalojar EXIT)
+                    int estaba_en_ready = 0;
 
-            pthread_mutex_lock(&mutex_ready);
-            if (g_ready && !list_is_empty(g_ready)) {
-                for (int i = 0; i < list_size(g_ready); ++i) {
-                    t_qc_query* q2 = list_get(g_ready, i);
-                    if (q2 == q) {
-                        list_remove(g_ready, i);
-                        estaba_en_ready = 1;
-                        break;
+                    pthread_mutex_lock(&mutex_ready);
+                    if (g_ready && !list_is_empty(g_ready)) {
+                        for (int i = 0; i < list_size(g_ready); ++i) {
+                            t_qc_query* q2 = list_get(g_ready, i);
+                            if (q2 == q) {
+                                list_remove(g_ready, i);
+                                estaba_en_ready = 1;
+                                break;
+                            }
+                        }
+                    }
+                    pthread_mutex_unlock(&mutex_ready);
+
+                    if (estaba_en_ready) {
+                        // -> EXIT directa (se libera la query)
+                        pthread_mutex_lock(&mutex_qc_inbox);
+                        char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
+                        t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
+                        pthread_mutex_unlock(&mutex_qc_inbox);
+                        if (gone) { free(gone->path); free(gone); }
+
+                        log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
+                                (q ? q->query_id : -1), (q ? q->prioridad : -1), cantidad_workers());
+
+                        // no hay worker que liberar; pero puede haber otras READY
+                        sem_post(&sem_query_ready);
+                    } else {
+                        // -> Estaba en EXEC: pedir DESALOJO_EXIT al Worker que la ejecuta
+                        int worker_sock_de_q = -1;
+                        pthread_mutex_lock(&mutex_workers);
+                        for (int i = 0; i < list_size(g_workers); ++i) {
+                            t_worker* w = list_get(g_workers, i);
+                            if (w && w->current_qid == q->query_id) {
+                                worker_sock_de_q = w->sock;
+                                break;
+                            }
+                        }
+                        pthread_mutex_unlock(&mutex_workers);
+
+                        if (worker_sock_de_q != -1) {
+                            // Marcá el QC como “muerto” para no intentar enviarle nada después
+                            q->qc_sock = -1;
+
+                            // Enviamos desalojo por cancelación
+                            int opcode = DESALOJO_EXIT;
+                            send(worker_sock_de_q, &opcode, sizeof(opcode), 0);
+
+                            log_info(logger, "## Se desconecta un Query Control. Se desaloja la Query %d (%d) del Worker %d - Motivo: DESCONEXION",
+                                    q->query_id, q->prioridad, worker_sock_de_q);
+                            // Cuando llegue OP_WORKER_DESALOJADO_EXIT: se libera la query y el worker
+                        } else {
+                            // No estaba en READY ni encontramos quién la ejecuta (caso borde): liberala por las dudas
+                            pthread_mutex_lock(&mutex_qc_inbox);
+                            char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
+                            t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
+                            pthread_mutex_unlock(&mutex_qc_inbox);
+                            if (gone) { free(gone->path); free(gone); }
+                        }
                     }
                 }
+
+                // cerrar socket QC
+                close(sock);
+                break;
             }
-            pthread_mutex_unlock(&mutex_ready);
+            else if (rol == 1) {
+                // === Desconexión de Worker ===
+                // Antes de quitarlo, veamos si estaba ejecutando algo para notificar al QC
+                int qid_exec = -1;
+                t_qc_query* qexec = NULL;
 
-            if (estaba_en_ready) {
-                // -> EXIT directa (se libera la query)
+                // Recuperar query en ejecución via g_exec_by_worker
                 pthread_mutex_lock(&mutex_qc_inbox);
-                char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
-                t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
-                pthread_mutex_unlock(&mutex_qc_inbox);
-                if (gone) { free(gone->path); free(gone); }
-
-                log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
-                         (q ? q->query_id : -1), (q ? q->prioridad : -1), cantidad_workers());
-
-                // no hay worker que liberar; pero puede haber otras READY
-                sem_post(&sem_query_ready);
-            } else {
-                // -> Estaba en EXEC: pedir DESALOJO_EXIT al Worker que la ejecuta
-                int worker_sock_de_q = -1;
-                pthread_mutex_lock(&mutex_workers);
-                for (int i = 0; i < list_size(g_workers); ++i) {
-                    t_worker* w = list_get(g_workers, i);
-                    if (w && w->current_qid == q->query_id) {
-                        worker_sock_de_q = w->sock;
-                        break;
-                    }
+                if (g_exec_by_worker) {
+                    char kb[32]; snprintf(kb, sizeof kb, "%d", sock);
+                    qexec = dictionary_remove(g_exec_by_worker, kb); // no libera q
                 }
-                pthread_mutex_unlock(&mutex_workers);
+                pthread_mutex_unlock(&mutex_qc_inbox);
 
-                if (worker_sock_de_q != -1) {
-                    // Marcá el QC como “muerto” para no intentar enviarle nada después
-                    q->qc_sock = -1;
-
-                    // Enviamos desalojo por cancelación
-                    int opcode = DESALOJO_EXIT;
-                    send(worker_sock_de_q, &opcode, sizeof(opcode), 0);
-
-                    log_info(logger, "## Se desconecta un Query Control. Se desaloja la Query %d (%d) del Worker %d - Motivo: DESCONEXION",
-                             q->query_id, q->prioridad, worker_sock_de_q);
-                    // Cuando llegue OP_WORKER_DESALOJADO_EXIT: se libera la query y el worker
+                if (!qexec) {
+                    // fallback: buscar por current_qid en la lista de workers (si aún está)
+                    pthread_mutex_lock(&mutex_workers);
+                    for (int i = 0; i < list_size(g_workers); ++i) {
+                        t_worker* w = list_get(g_workers, i);
+                        if (w && w->sock == sock) { qid_exec = w->current_qid; break; }
+                    }
+                    pthread_mutex_unlock(&mutex_workers);
+                    if (qid_exec != -1) qexec = buscar_qc_por_id(qid_exec);
                 } else {
-                    // No estaba en READY ni encontramos quién la ejecuta (caso borde): liberala por las dudas
+                    qid_exec = qexec->query_id;
+                }
+
+                // Quitar worker de la lista
+                quitar_worker_por_sock(sock);
+
+                // Si había query ejecutándose, notificar al QC y finalizar
+                if (qexec) {
+                    if (qexec->qc_sock > 0) {
+                        // Podrías definir un opcode específico de "worker caído".
+                        // Si no, reutilizamos FIN_QUERY (sin payload) para cerrar el QC-side.
+                        t_paquete *p = malloc(sizeof *p);
+                        p->codigo_operacion = FIN_QUERY;
+                        p->buffer = malloc(sizeof *p->buffer);
+                        p->buffer->size = 0;
+                        p->buffer->stream = NULL;
+                        int total = p->buffer->size + 2*sizeof(int);
+                        void *ser = serializar_paquete(p, total);
+                        send(qexec->qc_sock, ser, total, 0);
+                        free(ser);
+                        eliminar_paquete(p);
+                    }
+
+                    // Eliminar del diccionario de QC y liberar
                     pthread_mutex_lock(&mutex_qc_inbox);
-                    char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
+                    char k2[32]; snprintf(k2, sizeof k2, "%d", qexec->qc_sock);
                     t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
                     pthread_mutex_unlock(&mutex_qc_inbox);
                     if (gone) { free(gone->path); free(gone); }
+
+                    log_info(logger, "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d",
+                            sock, qid_exec, cantidad_workers());
+                } else {
+                    log_info(logger, "## Se desconecta el Worker %d - Cantidad total de Workers: %d",
+                            sock, cantidad_workers());
                 }
-            }
-        }
 
-        // cerrar socket QC
-        close(sock);
-        break;
-    }
-    else if (rol == 1) {
-        // === Desconexión de Worker ===
-        // Antes de quitarlo, veamos si estaba ejecutando algo para notificar al QC
-        int qid_exec = -1;
-        t_qc_query* qexec = NULL;
+                // Habilitar nueva planificación (puede haber READY esperando)
+                sem_post(&sem_worker_libre);
+                sem_post(&sem_query_ready);
 
-        // Recuperar query en ejecución via g_exec_by_worker
-        pthread_mutex_lock(&mutex_qc_inbox);
-        if (g_exec_by_worker) {
-            char kb[32]; snprintf(kb, sizeof kb, "%d", sock);
-            qexec = dictionary_remove(g_exec_by_worker, kb); // no libera q
-        }
-        pthread_mutex_unlock(&mutex_qc_inbox);
-
-        if (!qexec) {
-            // fallback: buscar por current_qid en la lista de workers (si aún está)
-            pthread_mutex_lock(&mutex_workers);
-            for (int i = 0; i < list_size(g_workers); ++i) {
-                t_worker* w = list_get(g_workers, i);
-                if (w && w->sock == sock) { qid_exec = w->current_qid; break; }
-            }
-            pthread_mutex_unlock(&mutex_workers);
-            if (qid_exec != -1) qexec = buscar_qc_por_id(qid_exec);
-        } else {
-            qid_exec = qexec->query_id;
-        }
-
-        // Quitar worker de la lista
-        quitar_worker_por_sock(sock);
-
-        // Si había query ejecutándose, notificar al QC y finalizar
-        if (qexec) {
-            if (qexec->qc_sock > 0) {
-                // Podrías definir un opcode específico de "worker caído".
-                // Si no, reutilizamos FIN_QUERY (sin payload) para cerrar el QC-side.
-                t_paquete *p = malloc(sizeof *p);
-                p->codigo_operacion = FIN_QUERY;
-                p->buffer = malloc(sizeof *p->buffer);
-                p->buffer->size = 0;
-                p->buffer->stream = NULL;
-                int total = p->buffer->size + 2*sizeof(int);
-                void *ser = serializar_paquete(p, total);
-                send(qexec->qc_sock, ser, total, 0);
-                free(ser);
-                eliminar_paquete(p);
+                close(sock);
+                break;
             }
 
-            // Eliminar del diccionario de QC y liberar
-            pthread_mutex_lock(&mutex_qc_inbox);
-            char k2[32]; snprintf(k2, sizeof k2, "%d", qexec->qc_sock);
-            t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
-            pthread_mutex_unlock(&mutex_qc_inbox);
-            if (gone) { free(gone->path); free(gone); }
-
-            log_info(logger, "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d",
-                     sock, qid_exec, cantidad_workers());
-        } else {
-            log_info(logger, "## Se desconecta el Worker %d - Cantidad total de Workers: %d",
-                     sock, cantidad_workers());
+            // rol desconocido: cerrá y salí
+            close(sock);
+            break;
         }
-
-        // Habilitar nueva planificación (puede haber READY esperando)
-        sem_post(&sem_worker_libre);
-        sem_post(&sem_query_ready);
-
-        close(sock);
-        break;
-    }
-
-    // rol desconocido: cerrá y salí
-    close(sock);
-    break;
-}
 
 
         switch (op) {

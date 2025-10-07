@@ -32,10 +32,10 @@ void handshake_worker_storage(t_log* logger, char* identificador){
 
 	void *a_enviar = serializar_paquete(paquete, bytes);
 
-	send(socket_master, a_enviar, bytes, 0);
+	send(socket_storage, a_enviar, bytes, 0);
     free(a_enviar);
 	eliminar_paquete(paquete);
-    
+
     int cod_op = recibir_operacion(socket_storage, logger);
     if (cod_op != HANDSHAKE_WORKER){
         log_error(logger, "No recibí handshake de Storage");

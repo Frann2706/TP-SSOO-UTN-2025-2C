@@ -13,6 +13,8 @@
         "socket.h": "c",
         "mman.h": "c",
         "variables_globales.h": "c",
-        "queue.h": "c"
+        "queue.h": "c",
+        "time.h": "c",
+        "unistd.h": "c"
     }
 }
