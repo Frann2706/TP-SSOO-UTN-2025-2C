@@ -10,6 +10,7 @@
 #include <commons/config.h>
 #include <commons/temporal.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 
 
@@ -20,11 +21,16 @@ t_bitarray* bitmap_marcos = NULL;
 int cant_marcos = 0;
 int tam_marco = 0;
 t_dictionary* tablas_paginas = NULL;
-extern char* ip_storage;
-extern int puerto_storage;
-extern char* algoritmo;
+char* STORAGE_IP;
+int STORAGE_PUERTO;
+char* ALGORITMO_REEMPLAZO;
+int RETARDO_MEMORIA;
 extern t_log* logger;
-extern int socket_storage;
+
+// Sincronizacion 
+pthread_mutex_t mutex_tablas_paginas;
+pthread_mutex_t mutex_marcos;
+pthread_mutex_t mutex_memoria_interna;
 
 // Variables para algoritmos
 static int puntero_clock = 0;
@@ -41,6 +47,21 @@ int64_t obtener_timestamp_ms() {
     return ((int64_t)tv.tv_sec * 1000) + (tv.tv_usec / 1000); 
 }
 
+
+
+
+// LEER CONFIG MEMORIA
+
+void cargar_configuracion() {
+    t_config* config = config_create("memoria.config");
+    STORAGE_IP = strdup(config_get_string_value(config, "STORAGE_IP"));
+    STORAGE_PUERTO = config_get_int_value(config, "STORAGE_PUERTO");
+    ALGORITMO_REEMPLAZO = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
+    RETARDO_MEMORIA = config_get_int_value(config, "RETARDO_MEMORIA");
+    config_destroy(config);
+}
+
+
 void inicializar_memoria(int tam_memoria, int block_size, t_log* logger) {
     tam_marco = block_size;
     cant_marcos = tam_memoria / block_size;
@@ -51,13 +72,20 @@ void inicializar_memoria(int tam_memoria, int block_size, t_log* logger) {
     void* bitarray_mem = calloc(bytes_bitmap, 1);
     bitmap_marcos = bitarray_create_with_mode(bitarray_mem, bytes_bitmap, LSB_FIRST);
 
+
     tablas_paginas = dictionary_create();
     tabla_marcos = calloc(cant_marcos, sizeof(t_pagina*));
+// Mutex
+    pthread_mutex_init(&mutex_tablas_paginas, NULL);
+    pthread_mutex_init(&mutex_marcos, NULL);
+    pthread_mutex_init(&mutex_memoria_interna, NULL);
 
-    log_info(logger, "Memoria inicializada: %d bytes, %d marcos de %d bytes", tam_memoria, cant_marcos, tam_marco);
+    log_info(logger, "Memoria inicializada: %d bytes, %d marcos de %d bytes",
+             tam_memoria, cant_marcos, tam_marco);
 }
 
 int obtener_marco_libre() {
+
     for (int i = 0; i < cant_marcos; i++) {
         if (!bitarray_test_bit(bitmap_marcos, i)) {
             return i;
@@ -85,7 +113,9 @@ void* direccion_marco(int nro_marco) {
 
 t_pagina* buscar_pagina(char* file, char* tag, int nro_pagina) {
     char* key = string_from_format("%s:%s", file, tag);
+
     t_list* lista = dictionary_get(tablas_paginas, key);
+
     free(key);
 
     if (lista == NULL) return NULL;
@@ -109,6 +139,7 @@ t_pagina* crear_pagina(char* file, char* tag, int nro_pagina) {
     pag->ultima_ref = 0;
 
     char* key = string_from_format("%s:%s", file, tag);
+
 
     if (!dictionary_has_key(tablas_paginas, key)) {
         dictionary_put(tablas_paginas, key, list_create());
@@ -137,7 +168,11 @@ void liberar_memoria(void) {
     free(memoria_interna);
     bitarray_destroy(bitmap_marcos);
     dictionary_destroy_and_destroy_elements(tablas_paginas, (void*)liberar_tabla_paginas);
+    pthread_mutex_destroy(&mutex_tablas_paginas);
+    pthread_mutex_destroy(&mutex_marcos);
+    pthread_mutex_destroy(&mutex_memoria_interna);
 }
+
 
 // Por revisar //
 
@@ -145,12 +180,23 @@ void liberar_memoria(void) {
 // En caso de no haber lugar ejecuta reemplzar pagina
 
 t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
+
+    pthread_mutex_lock(&mutex_tablas_paginas);
     t_pagina* pagina = buscar_pagina(file, tag, nro_pagina);
+    pthread_mutex_unlock(&mutex_tablas_paginas);
 
     if (pagina && pagina->presente) {
         // Página ya está en memoria
         return pagina;
     }
+
+    // No está → solicitar a Storage
+    // ----------------------------------
+    int socket_storage = crear_conexion(STORAGE_IP, STORAGE_PUERTO);
+    if (socket_storage < 0) {
+        return NULL;
+    }
+
     // Crear paquete READ página
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_PEDIR_PAGINA; // definir en op_code.h
@@ -167,16 +213,22 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     int size;
     void* datos = recibir_buffer(&size, socket_storage);
     if (!datos || size <= 0) {
+        close(socket_storage);
         return NULL;
     }
 
+    close(socket_storage);
 
     // Crear página si no existe
     if (!pagina) {
+        pthread_mutex_lock(&mutex_tablas_paginas);
         pagina = crear_pagina(file, tag, nro_pagina);
+        pthread_mutex_unlock(&mutex_tablas_paginas);
     }
 
+
     // Buscar marco libre
+     pthread_mutex_lock(&mutex_marcos);
     int marco = obtener_marco_libre();
     if (marco == -1) {
         marco = reemplazar_pagina(); // FAALTA IMPLEMENTAR
@@ -189,7 +241,10 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
 
     // Copiar datos en memoria 
     void* dir = direccion_marco(marco);
+    pthread_mutex_lock(&mutex_memoria_interna);
     memcpy(dir, datos, size);
+    usleep(RETARDO_MEMORIA * 1000);
+    pthread_mutex_unlock(&mutex_memoria_interna);
 
     // Actualizar página
     pagina->marco = marco;
@@ -199,6 +254,8 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     pagina->ultima_ref = obtener_timestamp_ms();
     tabla_marcos[marco] = pagina;
     marcar_marco(marco, true);
+
+    pthread_mutex_unlock(&mutex_marcos);
 
     free(datos);
     
@@ -240,7 +297,10 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         }
 
         // Agregar los datos al paquete
+        pthread_mutex_lock(&mutex_memoria_interna);
         agregar_a_paquete(paquete, dir_marco + offset, bytes_a_leer);
+        usleep(RETARDO_MEMORIA * 1000);
+        pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Actualizar métricas y bits
         pagina->uso = true;
@@ -280,7 +340,11 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
 
         // Copiar al marco real en memoria principal
         void* destino = direccion_marco(pagina->marco) + desplazamiento;
+        pthread_mutex_lock(&mutex_memoria_interna);
+
         memcpy(destino, buffer + bytes_escritos, bytes_a_escribir);
+        usleep(RETARDO_MEMORIA * 1000);
+        pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Marcar como modificada
         pagina->modificada = true;
@@ -301,12 +365,12 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
 // POR IMPLEMENTAR // 
 
 int reemplazar_pagina(void) {
-    if (strcmp(algoritmo, "LRU") == 0) {
+    if (strcmp(ALGORITMO_REEMPLAZO, "LRU") == 0) {
         return reemplazo_LRU();
-    } else if (strcmp(algoritmo, "CLOCK-M") == 0) {
+    } else if (strcmp(ALGORITMO_REEMPLAZO, "CLOCK-M") == 0) {
         return reemplazo_CLOCKM();
     } else {
-        log_error(logger, "Algoritmo de reemplazo desconocido: %s", algoritmo);
+        log_error(logger, "Algoritmo de reemplazo desconocido: %s", ALGORITMO_REEMPLAZO);
         return -1;
     }
 }
@@ -329,7 +393,9 @@ int reemplazo_LRU(void) {
         }
     }
 
-    if (!victima) return -1; // No debería pasar si hay que reemplazar
+    if (!victima) {
+        return -1;
+    } // No debería pasar si hay que reemplazar
 
     // Si está modificada -> Write-Back (tu código actual)
     if (victima->modificada) {
@@ -346,7 +412,7 @@ int reemplazo_LRU(void) {
     victima->uso = false; // Se limpia el bit de uso también
 
     marcar_marco(marco, false); // Limpia el bitarray y pone tabla_marcos[marco] = NULL
-
+    
     return marco;
 }
 
@@ -421,6 +487,9 @@ reemplazar:; // nombre para salir del bucle
 
 void escribir_pagina_en_storage(t_pagina* pagina) {
     // 1. Conexión
+    int socket_storage = crear_conexion(STORAGE_IP, STORAGE_PUERTO);
+    if (socket_storage < 0) return;
+  
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_WRITE_PAGINA;
     crear_buffer(paquete); 
@@ -433,82 +502,16 @@ void escribir_pagina_en_storage(t_pagina* pagina) {
 
     // Obtener la dirección y los bytes a enviar
     void* dir = direccion_marco(pagina->marco);
-   
+
+    pthread_mutex_lock(&mutex_memoria_interna);
     agregar_a_paquete(paquete, dir, tam_marco);
+    pthread_mutex_unlock(&mutex_memoria_interna);
 
     // 4. Envío y Liberación de Recursos
     enviar_paquete(paquete, socket_storage);
+   
+    close(socket_storage); 
     
     eliminar_paquete(paquete);
 }
 
-// Algoritmos de Clock-M y LRU implementados el cuatri pasado (hay que adaptarlos para que sirvan aca )
-/*
-if (strcmp(algoritmo_cache, "CLOCK-M") == 0) {
-        int vueltas = 0;
-
-        while (1) {
-            // PRIMERA VUELTA: uso = 0, modificado = 0
-            for (int i = 0; i < size; i++) {
-                t_entrada_cache* e = list_get(cache, puntero_clock);
-
-                log_debug(logger, "[CACHE] CLOCK-M [1° Vuelta]: Revisando entrada %d → PID=%d, Página=%d, Uso=%d, Modificado=%d",
-                         puntero_clock, e->pid, e->pagina, e->uso, e->modificado);
-
-                if (!e->uso && !e->modificado) {
-                    log_debug(logger, "[CACHE] CLOCK-M: Reemplazando entrada (0,0) en posición %d → PID=%d, Página=%d",
-                             puntero_clock, e->pid, e->pagina);
-                    int victima = puntero_clock;
-                    puntero_clock = (puntero_clock + 1) % size;
-                    return victima;
-                }
-
-                puntero_clock = (puntero_clock + 1) % size;
-            }
-
-            // SEGUNDA VUELTA: uso = 0, modificado = 1
-            for (int i = 0; i < size; i++) {
-                t_entrada_cache* e = list_get(cache, puntero_clock);
-
-                log_debug(logger, "[CACHE] CLOCK-M [2° Vuelta]: Revisando entrada %d → PID=%d, Página=%d, Uso=%d, Modificado=%d",
-                         puntero_clock, e->pid, e->pagina, e->uso, e->modificado);
-
-                if (!e->uso && e->modificado) {
-                    log_debug(logger, "[CACHE] CLOCK-M: Reemplazando entrada (0,1) en posición %d → PID=%d, Página=%d",
-                             puntero_clock, e->pid, e->pagina);
-                    int victima = puntero_clock;
-                    puntero_clock = (puntero_clock + 1) % size;
-                    return victima;
-                }
-
-                if (e->uso) {
-                    e->uso = false;
-                    log_debug(logger, "[CACHE] CLOCK-M: Bajando bit de uso en entrada %d (PID=%d, Página=%d)",
-                             puntero_clock, e->pid, e->pagina);
-                }
-
-                puntero_clock = (puntero_clock + 1) % size;
-            }
-
-            vueltas++;
-            if (vueltas > 10) {
-                log_warning(logger, "[CACHE] CLOCK-M: No se encontró víctima en 10 vueltas. Forzando reemplazo en posición actual.");
-                return puntero_clock;
-            }
-        }
-    }
-
-
-int indice_reemplazo = 0;
-        if (strcmp(algoritmo, "LRU") == 0) {
-            int min_ts = ((t_entrada_tlb*)list_get(tlb, 0))->timestamp;
-            for (int i = 1; i < list_size(tlb); i++) {
-                t_entrada_tlb* e = list_get(tlb, i);
-                if (e->timestamp < min_ts) {
-                    min_ts = e->timestamp;
-                    indice_reemplazo = i;
-                }
-            }
-
-
-*/

@@ -7,6 +7,7 @@
 #include <commons/collections/dictionary.h>
 #include <commons/log.h>
 #include <commons/bitarray.h>
+#include <pthread.h>
 
 
 
@@ -35,8 +36,14 @@ extern int tam_marco;                // tamaño de cada marco
 extern t_dictionary* tablas_paginas;         // diccionario: "File:Tag" -> lista de páginas
 extern t_pagina** tabla_marcos; // Array de paginas en memoria para implementar algoritmos de reemplazo mas facil 
 
+extern pthread_mutex_t mutex_memoria_interna;
+extern pthread_mutex_t mutex_marcos;
+extern pthread_mutex_t mutex_tablas_paginas;
 
 // FUNCIONES
+
+// Leer config de memoria 
+void cargar_configuracion();
 
 // Inicializa la memoria principal
 void inicializar_memoria(int tam_memoria, int block_size, t_log* logger);
