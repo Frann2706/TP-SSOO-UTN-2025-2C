@@ -139,7 +139,6 @@ void liberar_memoria(void) {
     dictionary_destroy_and_destroy_elements(tablas_paginas, (void*)liberar_tabla_paginas);
 }
 
-
 // Por revisar //
 
 //Busca una pagina en memoria y si no esta la pide en storage
@@ -442,3 +441,74 @@ void escribir_pagina_en_storage(t_pagina* pagina) {
     
     eliminar_paquete(paquete);
 }
+
+// Algoritmos de Clock-M y LRU implementados el cuatri pasado (hay que adaptarlos para que sirvan aca )
+/*
+if (strcmp(algoritmo_cache, "CLOCK-M") == 0) {
+        int vueltas = 0;
+
+        while (1) {
+            // PRIMERA VUELTA: uso = 0, modificado = 0
+            for (int i = 0; i < size; i++) {
+                t_entrada_cache* e = list_get(cache, puntero_clock);
+
+                log_debug(logger, "[CACHE] CLOCK-M [1° Vuelta]: Revisando entrada %d → PID=%d, Página=%d, Uso=%d, Modificado=%d",
+                         puntero_clock, e->pid, e->pagina, e->uso, e->modificado);
+
+                if (!e->uso && !e->modificado) {
+                    log_debug(logger, "[CACHE] CLOCK-M: Reemplazando entrada (0,0) en posición %d → PID=%d, Página=%d",
+                             puntero_clock, e->pid, e->pagina);
+                    int victima = puntero_clock;
+                    puntero_clock = (puntero_clock + 1) % size;
+                    return victima;
+                }
+
+                puntero_clock = (puntero_clock + 1) % size;
+            }
+
+            // SEGUNDA VUELTA: uso = 0, modificado = 1
+            for (int i = 0; i < size; i++) {
+                t_entrada_cache* e = list_get(cache, puntero_clock);
+
+                log_debug(logger, "[CACHE] CLOCK-M [2° Vuelta]: Revisando entrada %d → PID=%d, Página=%d, Uso=%d, Modificado=%d",
+                         puntero_clock, e->pid, e->pagina, e->uso, e->modificado);
+
+                if (!e->uso && e->modificado) {
+                    log_debug(logger, "[CACHE] CLOCK-M: Reemplazando entrada (0,1) en posición %d → PID=%d, Página=%d",
+                             puntero_clock, e->pid, e->pagina);
+                    int victima = puntero_clock;
+                    puntero_clock = (puntero_clock + 1) % size;
+                    return victima;
+                }
+
+                if (e->uso) {
+                    e->uso = false;
+                    log_debug(logger, "[CACHE] CLOCK-M: Bajando bit de uso en entrada %d (PID=%d, Página=%d)",
+                             puntero_clock, e->pid, e->pagina);
+                }
+
+                puntero_clock = (puntero_clock + 1) % size;
+            }
+
+            vueltas++;
+            if (vueltas > 10) {
+                log_warning(logger, "[CACHE] CLOCK-M: No se encontró víctima en 10 vueltas. Forzando reemplazo en posición actual.");
+                return puntero_clock;
+            }
+        }
+    }
+
+
+int indice_reemplazo = 0;
+        if (strcmp(algoritmo, "LRU") == 0) {
+            int min_ts = ((t_entrada_tlb*)list_get(tlb, 0))->timestamp;
+            for (int i = 1; i < list_size(tlb); i++) {
+                t_entrada_tlb* e = list_get(tlb, i);
+                if (e->timestamp < min_ts) {
+                    min_ts = e->timestamp;
+                    indice_reemplazo = i;
+                }
+            }
+
+
+*/

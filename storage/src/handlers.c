@@ -47,7 +47,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     // extraer items 
     char* nombre_archivo = (char*) list_get(valores, 0); // string con '\0'
     char* nombre_tag     = (char*) list_get(valores, 1); // string con '\0'
-    int*  query_id_ptr   = (int*)  list_get(valores, 2); // puntero a int
+    int*  query_id_ptr   = (int*)  list_get(valores, 2); // puntero a int 
 
     int query_id = *query_id_ptr;
 

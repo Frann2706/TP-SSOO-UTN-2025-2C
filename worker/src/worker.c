@@ -8,6 +8,7 @@
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 #include <ctype.h>
+#include <memoria.h>
 
 extern int socket_storage;
 extern int socket_master;
@@ -612,7 +613,7 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
 }
 
 void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){
-
+    escribir_bytes(nombre_archivo, nombre_tag, base_direccion, contenido, block_size, logger);
 }
 
 void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido){

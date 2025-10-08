@@ -52,6 +52,13 @@ int main(int argc, char* argv[]) {
     char log_filename[256];
     sprintf(log_filename, "worker_%s.log", id);
     logger = iniciar_logger(log_filename, "CPU", LOG_LEVEL_INFO);
+
+    /*
+    char* DEFAULT_CONFIG_DIR  = "./configsWORKER/";
+    char ruta_completa[256];
+    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s", DEFAULT_CONFIG_DIR, config_path);
+    */
+
     t_config* config = leer_config("confWorker.cfg", logger);
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
@@ -60,6 +67,8 @@ int main(int argc, char* argv[]) {
 
     leer_configuracion(config);
     cargar_estructuras();
+
+    log_info(logger, "# Worker - Algoritmo de reemplazo elegido: %s", algoritmo);
 
     socket_storage = crear_conexion(ip_storage, puerto_storage);
     socket_master = crear_conexion(ip_master, puerto_master);

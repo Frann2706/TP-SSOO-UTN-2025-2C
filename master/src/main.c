@@ -12,15 +12,23 @@
 #include <externplani.h>
 #include <externthreads.h>
 
-
+// Lista de workers
 t_list* g_workers  = NULL;
+
+// Diccionario de querys
 t_dictionary* g_qc_by_sock = NULL;
+
+// Diccionario de querys en ejecucion
 t_dictionary* g_exec_by_worker = NULL;
+
+// Cola de ready
 t_list* g_ready;
 
 t_log* logger;
 char* algoritmo;
 int tiempo;
+
+void cargar_estructuras();
 
 int main(int argc, char* argv[]) {
     /*
@@ -45,17 +53,28 @@ int main(int argc, char* argv[]) {
 
     int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
     algoritmo = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
-    tiempo = config_get_int_value(config, "TIEMPO_AGING");
+    log_info(logger, "# Master - Algoritmo de planificación elegido: %s", algoritmo);
 
-    g_workers  = list_create();
-    g_qc_by_sock = dictionary_create();
-    g_exec_by_worker = dictionary_create();
-       
+    tiempo = config_get_int_value(config, "TIEMPO_AGING");
+    if (tiempo > 0){
+        log_info(logger, "# Master - Tiempo de Aging: %d", tiempo);
+    } else {
+        log_info(logger, "# Master - No hay aging");   
+    }
+    
+    cargar_estructuras();
+    
     iniciar_planificador();
     iniciar_servidores(puerto, logger);
 
     return 0;
+
 }
 
-
+void cargar_estructuras(){
+    g_workers  = list_create();
+    g_qc_by_sock = dictionary_create();
+    g_exec_by_worker = dictionary_create();
+    
+}
 

@@ -20,7 +20,6 @@ extern int socket_storage;
 extern int socket_master;
 extern int block_size;
 extern t_log* logger;
-extern bool laburo;
 extern int tam_memoria;
 extern int retardo_memoria;
 extern char* algoritmo;

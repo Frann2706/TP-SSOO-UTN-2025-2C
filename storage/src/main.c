@@ -49,8 +49,10 @@ int main(int argc, char* argv[]) {
     char* start = config_get_string_value(config, "FRESH_START");
     if(strcmp(start, "TRUE") == 0){
         fresh_start = true;
+        log_info(logger, "# Storage - Fresh Start: TRUE");
     } else {
         fresh_start = false;
+        log_info(logger, "# Storage - Fresh Start: FALSE");
     }
     
     punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");

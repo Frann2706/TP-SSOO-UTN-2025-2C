@@ -15,7 +15,6 @@ extern int socket_storage;
 extern int socket_master;
 extern int block_size;
 extern t_log* logger;
-extern bool laburo;
 extern int tam_memoria;
 extern int retardo_memoria;
 extern char* algoritmo;
@@ -77,6 +76,11 @@ void* master_escuchar(void* args){
                 flag_desalojo_atomico = 1;
 
                 break;
+            }
+
+            case -1:{
+                log_info(logger, "error se desconecto el master puede ser?");
+                exit(EXIT_FAILURE);
             }
 
             default:{
