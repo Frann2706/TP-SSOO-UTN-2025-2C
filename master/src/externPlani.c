@@ -98,6 +98,9 @@ void iniciar_planificador(){
     sem_init(&sem_query_ready, 0, 0);
 
     // Hilo del planificador se crea en Planificadores.c (planificador())
+    pthread_t hilo_pl;
+    pthread_create(&hilo_pl, NULL, planificador, NULL);
+    pthread_detach(hilo_pl);
 
     // Hilo de AGING: sólo si PRIORIDADES y TIEMPO_AGING > 0
     if (algoritmo && strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo > 0) {

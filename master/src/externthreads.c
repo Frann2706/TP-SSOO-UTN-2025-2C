@@ -200,39 +200,37 @@ void intentar_despachar(t_log* logger) {
     pthread_mutex_lock(&mutex_qc_inbox);
 
     if (!g_workers || list_size(g_workers) == 0 ||
-        !g_ready || list_is_empty(g_ready)) {
+        !g_ready ) {
         pthread_mutex_unlock(&mutex_qc_inbox);
         pthread_mutex_unlock(&mutex_workers);
         return;
     }
 
-    for (int i = 0; i < list_size(g_workers) && !list_is_empty(g_ready); i++) {
+    for (int i = 0; i < list_size(g_workers); i++) {
         t_worker* w = list_get(g_workers, i);
-        if (!w) continue;
+        if (!w || w->current_qid != -1) continue;
 
-        if (w->current_qid == -1 && !list_is_empty(g_ready)) {
-            t_qc_query* q = list_get(g_ready,0);
-            if (!q) break;
+        pthread_mutex_lock(&mutex_ready);
+        int ready_vacia = list_is_empty(g_ready);
+        t_qc_query* q = ready_vacia ? NULL : list_remove(g_ready, 0);
+        pthread_mutex_unlock(&mutex_ready);
 
-            // Enviar a ejecutar: [QID][PATH][PC]
-            enviar_ejecutar_query(w->sock, q->query_id, q->path, q->pc);            
+        if (!q) break;
 
-            // Marcar worker ocupado con esa query
-            w->current_qid = q->query_id;
+        enviar_ejecutar_query(w->sock, q->query_id, q->path, q->pc);
+        w->current_qid = q->query_id;
 
-            // Mantener índice de ejecución por worker (opcional pero útil)
-            if (!g_exec_by_worker) g_exec_by_worker = dictionary_create();
-            char keybuf[32];
-            snprintf(keybuf, sizeof keybuf, "%d", w->sock);
-            dictionary_put(g_exec_by_worker, strdup(keybuf), q);  // NO se libera
+        if (!g_exec_by_worker) g_exec_by_worker = dictionary_create();
+        char keybuf[32]; snprintf(keybuf, sizeof keybuf, "%d", w->sock);
+        dictionary_put(g_exec_by_worker, strdup(keybuf), q);
 
-            log_info(logger, "## Se envia la Query %d al Worker %s", q->query_id, w->id);
-        }
+        log_info(logger, "## [FIFO] Se envía la Query %d al Worker %s", q->query_id, w->id);
     }
 
     pthread_mutex_unlock(&mutex_qc_inbox);
     pthread_mutex_unlock(&mutex_workers);
 }
+
 
 // BUSCA UN WORKER LIBRE Y CHEQUEA DE LA COLA DE READY (SOLO FIFO POR AHORA)
 
