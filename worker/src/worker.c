@@ -608,8 +608,10 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
     if(cod_op != LISTO_OK){
         log_error(logger, "WTF AMIGO QUE MANDASTE");
         exit(EXIT_FAILURE);
+    } if (cod_op == LISTO_OK){
+        log_info(logger, "god amigo");
     }
-
+    
 }
 
 void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){

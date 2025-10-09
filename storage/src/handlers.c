@@ -8,6 +8,10 @@
 #include <commons/config.h>
 #include <structs.h>
 #include <storage.h>
+#include <syslog.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/mman.h>
 
 extern char* punto_montaje;
 extern t_log* logger;
@@ -31,61 +35,101 @@ extern pthread_mutex_t mutex_metadata;
 // CREATE
 void handle_create(int socket_cliente, t_log* logger) {
     //usleep(retardo_operacion * 1000);
+    log_info(logger, "CREATE");
 
-    // recibir paquete como t_list*
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
-        log_error(logger, "handle_create: recibir_paquete devolvio NULL");
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        
+        log_error(logger, "[CREATE] recibir_paquete devolvió NULL");
+        int res = 0; // LISTO_ERR
+        send(socket_cliente, &res, sizeof(int), 0);
         return;
     }
 
-    // validar cantidad de items esperada: file, tag, query_id
     if (list_size(valores) != 3) {
-        log_error(logger, "handle_create: paquete con cantidad de items incorrecta (%d)", list_size(valores));
+        log_error(logger, "[CREATE] cantidad de items incorrecta (%d)", list_size(valores));
         list_destroy_and_destroy_elements(valores, free);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        
+        int res = 0; // LISTO_ERR
+        send(socket_cliente, &res, sizeof(int), 0);
         return;
     }
 
-    // extraer items 
-    char* nombre_archivo = (char*) list_get(valores, 0); // string con '\0'
-    char* nombre_tag     = (char*) list_get(valores, 1); // string con '\0'
-    int*  query_id_ptr   = (int*)  list_get(valores, 2); // puntero a int 
+    char* nombre_archivo = (char*) list_get(valores, 0);
+    char* nombre_tag     = (char*) list_get(valores, 1);
+    int*  query_id_ptr   = (int*)  list_get(valores, 2);
+    int   query_id       = *query_id_ptr;
 
-    int query_id = *query_id_ptr;
-
-    log_info(logger, "## %d - File Creado %s:%s ", query_id, nombre_archivo, nombre_tag);
-
+    // 1) Crear directorios (no rompe si ya existen)
     crear_directorio_file_tag(nombre_archivo, nombre_tag);
-    log_info(logger, "1");
 
+    // 2) Path a metadata
     char* path = path_metadata(nombre_archivo, nombre_tag);
-    log_info(logger, "2");
+    if (!path) {
+        log_error(logger, "## %d - CREATE: sin memoria para path metadata %s:%s", query_id, nombre_archivo, nombre_tag);
+        int res = WTF_ERROR; // LISTO_ERR
+        send(socket_cliente, &res, sizeof(int), 0);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
+    }
 
+    // 3) Si ya existe metadata → rechazamos (evita pisar)
+    FILE* fchk = fopen(path, "r");
+    if (fchk) {
+        fclose(fchk);
+        log_error(logger, "## %d - CREATE rechazado: ya existe %s", query_id, path);
+        int res = 0; // LISTO_ERR
+        send(socket_cliente, &res, sizeof(int), 0);
+        free(path);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
+    }
+
+    // 4) Armar metadata inicial
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
-    log_info(logger, "3");
+    if (!meta) {
+        log_error(logger, "## %d - CREATE: sin memoria para metadata %s:%s", query_id, nombre_archivo, nombre_tag);
+        int res = 0; // LISTO_ERR
+        send(socket_cliente, &res, sizeof(int), 0);
+        free(path);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
+    }
+
+    // 5) Guardar metadata (TAMAÑO=0, ESTADO=WIP, BLOCKS=[])
     t_file_tag_metadata_save(path, meta);
+
+    // 6) Verificación mínima: que exista y tenga claves (uso commons/config)
+    t_config* cfg = config_create(path);
+    if (!cfg || !config_has_property(cfg, "TAMAÑO")
+            || !config_has_property(cfg, "ESTADO")
+            || !config_has_property(cfg, "BLOCKS")) {
+        log_error(logger, "## %d - CREATE: metadata inválida en %s", query_id, path);
+        if (cfg) config_destroy(cfg);
+        t_file_tag_metadata_destroy(meta);
+        free(path);
+        int res = 0; // LISTO_ERR
+        send(socket_cliente, &res, sizeof(int), 0);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
+    }
+    config_destroy(cfg);
+
+    log_info(logger, "## %d - CREATE OK %s:%s (metadata=%s)", query_id, nombre_archivo, nombre_tag, path);
 
     t_file_tag_metadata_destroy(meta);
     free(path);
 
-    // mandamos la confirmacion y liberamos la lista 
-    int resultado_ok = LISTO_OK;
-    send(socket_cliente, &resultado_ok, sizeof(int), 0);
+    int res = LISTO_OK;
+    send(socket_cliente, &res, sizeof(int), 0);
 
     list_destroy_and_destroy_elements(valores, free);
-
+    log_info(logger, "termine el create");
 }
+
 
 // TRUNCATE
 void handle_truncate(int socket_cliente, t_log* logger) {
     //usleep(retardo_operacion * 1000);
-
+    log_info(logger, "TRUNCATE");
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
         log_error(logger, "handle_truncate: recibir_paquete devolvio NULL");
@@ -102,63 +146,104 @@ void handle_truncate(int socket_cliente, t_log* logger) {
         return;
     }
 
-    // extraer elementos
-    char* nombre_archivo   = (char*) list_get(valores, 0); // string con '\0'
-    char* nombre_tag       = (char*) list_get(valores, 1); // string con '\0'
-    int*  nuevo_tamanio_p  = (int*)  list_get(valores, 2); // puntero a int
-    int*  query_id_p       = (int*)  list_get(valores, 3); // puntero a int
+    char* nombre_archivo   = (char*) list_get(valores, 0);
+    char* nombre_tag       = (char*) list_get(valores, 1);
+    int*  nuevo_tamanio_p  = (int*)  list_get(valores, 2);
+    int*  query_id_p       = (int*)  list_get(valores, 3);
 
     int nuevo_tamanio = *nuevo_tamanio_p;
-    int query_id = *query_id_p;
+    int query_id      = *query_id_p;
+
+    if (nuevo_tamanio < 0) {
+        log_error(logger, "TRUNCATE %s:%s tamaño negativo (%d) (query_id=%d)", nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
+        int resultado_err = 0;
+        send(socket_cliente, &resultado_err, sizeof(int), 0);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
+    }
 
     log_info(logger, "TRUNCATE %s:%s %d (query_id=%d)", nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
 
-    // logica
     char* path = path_metadata(nombre_archivo, nombre_tag);
+    if (!path) {
+        log_error(logger, "handle_truncate: path_metadata devolvio NULL");
+        int resultado_err = 0;
+        send(socket_cliente, &resultado_err, sizeof(int), 0);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
+    }
 
-    t_file_tag_metadata* meta = malloc(sizeof(t_file_tag_metadata));
+    // Crear meta limpia (evita free de puntero basura dentro de load)
+    t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
     if (!meta) {
-        log_error(logger, "handle_truncate: malloc meta falló");
+        log_error(logger, "handle_truncate: sin memoria para metadata");
         free(path);
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        
-        
         return;
     }
 
-    // carga la metadata existente 
+    // Cargar metadata existente
     t_file_tag_metadata_load(path, meta);
 
-    if (nuevo_tamanio > meta->size){
-        asignar_bloques_logicos(meta, nuevo_tamanio, block_size, fs->bitmap, cant_bloques);
-    } else {
-        desasignar_bloques_logicos(meta, nuevo_tamanio, fs->bitmap, block_size);
+    // Si la consigna prohíbe truncar COMMITED, rechazá:
+    if (meta->state == COMMITED) {
+        log_error(logger, "TRUNCATE rechazado: %s:%s está COMMITED", nombre_archivo, nombre_tag);
+        t_file_tag_metadata_destroy(meta);
+        free(path);
+        int resultado_err = 0;
+        send(socket_cliente, &resultado_err, sizeof(int), 0);
+        list_destroy_and_destroy_elements(valores, free);
+        return;
     }
-        
-    // actualizar tamaño
-    meta->size = nuevo_tamanio;
 
+    // Ajuste de bloques
+    if (nuevo_tamanio > (int)meta->size) {
+        // crecer
+        asignar_bloques_logicos(meta, nuevo_tamanio, block_size, fs->bitmap, cant_bloques);
+
+        // Validar que no haya quedado ningún bloque en -1 (sin espacio)
+        for (uint32_t i = 0; i < meta->block_count; i++) {
+            if (meta->block_numbers[i] < 0) {
+                log_error(logger, "TRUNCATE sin espacio: bloque %u quedó en -1", i);
+                // (opcional) revertir cambios aquí si querés consistencia estricta
+                t_file_tag_metadata_destroy(meta);
+                free(path);
+                int resultado_err = 0;
+                send(socket_cliente, &resultado_err, sizeof(int), 0);
+                list_destroy_and_destroy_elements(valores, free);
+                return;
+            }
+        }
+    } else if (nuevo_tamanio < (int)meta->size) {
+        // achicar
+        desasignar_bloques_logicos(meta, nuevo_tamanio, fs->bitmap, block_size);
+        // persistir bitmap
+        msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
+    } // igual tamaño: no hacer nada
+
+    // actualizar tamaño y guardar
+    meta->size = (uint32_t)nuevo_tamanio;
     t_file_tag_metadata_save(path, meta);
-    t_file_tag_metadata_destroy(meta);
-    free(meta);
+
+    t_file_tag_metadata_destroy(meta); // NO hagas free(meta); destroy ya libera
     free(path);
 
-    // mandamos la confirmacion y liberamos la lista 
     int resultado_ok = LISTO_OK;
     if (send(socket_cliente, &resultado_ok, sizeof(int), 0) <= 0) {
         log_error(logger, "handle_truncate: fallo al enviar respuesta");
     }
 
     list_destroy_and_destroy_elements(valores, free);
-
 }
+
 
 
 // TAG (Clonar File:Tag)
 void handle_tag(int socket_cliente, t_log* logger) {
     //usleep(retardo_operacion * 1000);
+    log_info(logger, "TAG");
 
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
@@ -265,6 +350,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
 // COMMIT
 void handle_commit(int socket_cliente, t_log* logger) {
     //usleep(retardo_operacion * 1000);
+    log_info(logger, "COMMIT");
 
     pthread_mutex_lock(&mutex_hash_index);
 
@@ -409,6 +495,7 @@ void handle_write_block(int socket_cliente, t_log* logger) {
 // DELETE
 void handle_delete(int socket_cliente, t_log* logger) {
     //usleep(retardo_operacion * 1000);
+        log_info(logger, "DELETE");
 
 
     t_list* args = recibir_paquete(socket_cliente);

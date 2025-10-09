@@ -52,7 +52,7 @@ void t_file_tag_metadata_save( char* path, t_file_tag_metadata* m);
 
 void t_file_tag_metadata_destroy(t_file_tag_metadata* m);
 
-t_file_tag_metadata* t_file_tag_metadata_load( char* path, t_file_tag_metadata* m);
+void t_file_tag_metadata_load(char* path, t_file_tag_metadata* m);
 
 void agregar_worker(char* worker_id, int socket_fd);
 void quitar_worker_por_socket(int socket_fd);

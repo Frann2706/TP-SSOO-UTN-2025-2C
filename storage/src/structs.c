@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <pthread.h>
+#include <errno.h>
 #include <commons/collections/dictionary.h>
 
 extern t_storage_fs* fs;
@@ -34,7 +35,6 @@ t_file_tag_metadata* t_file_tag_metadata_create(char* file_name, char* tag_name)
     return m;
 }
 
-
 // Libera la memoria de la metadata
 void t_file_tag_metadata_destroy(t_file_tag_metadata* m) {
     if (m) {
@@ -44,71 +44,158 @@ void t_file_tag_metadata_destroy(t_file_tag_metadata* m) {
 }
 
 // Guarda la metadata en un archivo (sobrescribe)
+// Si falla, loguea y sale (void).
 void t_file_tag_metadata_save(char* path, t_file_tag_metadata* m) {
     pthread_mutex_lock(&mutex_metadata);
 
-    FILE* f = fopen(path, "w");
-    if (!f) {
-        log_error(logger, "aaaaaaaaaaaaa");
-        // logueá el error si tenés logger accesible
-        // log_error(logger, "No pude abrir %s para escribir metadata", path);
+    const char* estado_str = (m->state == WORK_IN_PROGRESS) ? "WORK_IN_PROGRESS" : "COMMITED";
+
+    // Construir BLOCKS=[...]
+    size_t cap = 2 + (size_t)m->block_count * 12; // [,] + números+comas
+    char* blocks_str = malloc(cap >= 3 ? cap : 3); // "[]\0" son 3 bytes
+    if (!blocks_str) {
+        log_error(logger, "[storage/save] sin memoria para blocks_str");
         pthread_mutex_unlock(&mutex_metadata);
-        return; // <<--- ¡salí antes de usar f!
+        return;
     }
-
-    fprintf(f, "TAMANO=%u\n", m->size);
-    fprintf(f, "ESTADO=%s\n", m->state == WORK_IN_PROGRESS ? "WORK_IN_PROGRESS" : "COMMITED");
-    fprintf(f, "BLOQUES=%u\n", m->block_count);
-
-    if (m->block_count > 0 && m->block_numbers) {
-        fprintf(f, "LISTA_BLOQUES=");
+    if (m->block_count == 0) {
+        strcpy(blocks_str, "[]");
+    } else {
+        char* p = blocks_str; *p++ = '[';
         for (uint32_t i = 0; i < m->block_count; i++) {
-            fprintf(f, "%d", m->block_numbers[i]);
-            if (i + 1 < m->block_count) fprintf(f, ",");
+            int n = snprintf(p, cap - (size_t)(p - blocks_str), (i + 1 < m->block_count) ? "%d," : "%d", m->block_numbers[i]);
+            if (n < 0 || (size_t)n >= cap - (size_t)(p - blocks_str)) {
+                log_error(logger, "[storage/save] overflow formateando BLOCKS");
+                free(blocks_str);
+                pthread_mutex_unlock(&mutex_metadata);
+                return;
+            }
+            p += n;
         }
-        fprintf(f, "\n");
+        *p++ = ']'; *p = '\0';
     }
 
+    // Texto final (OJO Ñ en UTF-8)
+    size_t need = 64 + strlen(blocks_str);
+    char* texto = malloc(need);
+    if (!texto) {
+        log_error(logger, "[storage/save] sin memoria para buffer de salida");
+        free(blocks_str);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+    int n = snprintf(texto, need, "TAMAÑO=%u\nESTADO=%s\nBLOCKS=%s\n", m->size, estado_str, blocks_str);
+    if (n < 0 || (size_t)n >= need) {
+        log_error(logger, "[storage/save] overflow escribiendo metadata");
+        free(texto); free(blocks_str);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+    free(blocks_str);
+
+    // path.tmp
+    size_t plen = strlen(path);
+    char* tmp_path = malloc(plen + 5);
+    if (!tmp_path) {
+        log_error(logger, "[storage/save] sin memoria para tmp_path");
+        free(texto);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+    strcpy(tmp_path, path); strcat(tmp_path, ".tmp");
+
+    FILE* f = fopen(tmp_path, "w");
+    if (!f) {
+        log_error(logger, "[storage/save] no pude abrir %s: %s", tmp_path, strerror(errno));
+        free(tmp_path); free(texto);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+
+    size_t want = strlen(texto);
+    size_t writ = fwrite(texto, 1, want, f);
+    if (writ != want) {
+        log_error(logger, "[storage/save] write corto en %s (%zu/%zu): %s", tmp_path, writ, want, strerror(errno));
+        fclose(f); unlink(tmp_path); free(tmp_path); free(texto);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+    fflush(f);
+    fsync(fileno(f));
     fclose(f);
+
+    if (rename(tmp_path, path) != 0) {
+        log_error(logger, "[storage/save] rename(%s → %s) falló: %s", tmp_path, path, strerror(errno));
+        unlink(tmp_path);
+        free(tmp_path); free(texto);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+
+    free(tmp_path);
+    free(texto);
     pthread_mutex_unlock(&mutex_metadata);
 }
 
 
 // Carga la metadata desde un archivo (asumiendo formato igual al de save)
-t_file_tag_metadata* t_file_tag_metadata_load(char* path, t_file_tag_metadata* m) {
-    FILE* f = fopen(path, "r");
-    if (!f) {
-        log_error(logger, "No pude abrir %s para leer metadata", path);
-        return NULL;
+void t_file_tag_metadata_load(char* path, t_file_tag_metadata* m) {
+    pthread_mutex_lock(&mutex_metadata);
+
+    t_config* cfg = config_create(path);
+    if (!cfg) {
+        log_error(logger, "[storage/load] no pude abrir %s: %s", path, strerror(errno));
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
     }
 
-    char line[256];
-    while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "TAMANO=", 7) == 0) {
-            m->size = (uint32_t) atoi(line + 7);
-        } else if (strncmp(line, "ESTADO=WORK_IN_PROGRESS", 23) == 0) {
-            m->state = WORK_IN_PROGRESS;
-        } else if (strncmp(line, "ESTADO=COMMITED", 15) == 0) {
-            m->state = COMMITED;
-        } else if (strncmp(line, "BLOQUES=", 8) == 0) {
-            m->block_count = (uint32_t) atoi(line + 8);
-            if (m->block_count > 0) {
-                m->block_numbers = malloc(sizeof(int) * m->block_count);
-                memset(m->block_numbers, 0, sizeof(int) * m->block_count);
+    if (!config_has_property(cfg, "TAMAÑO") ||
+        !config_has_property(cfg, "ESTADO") ||
+        !config_has_property(cfg, "BLOCKS")) {
+        log_error(logger, "[storage/load] faltan claves en %s (TAMAÑO/ESTADO/BLOCKS)", path);
+        config_destroy(cfg);
+        pthread_mutex_unlock(&mutex_metadata);
+        return;
+    }
+
+    m->size = (uint32_t) config_get_int_value(cfg, "TAMAÑO");
+
+    const char* estado_str = config_get_string_value(cfg, "ESTADO");
+    m->state = (estado_str && strcmp(estado_str, "WORK_IN_PROGRESS") == 0) ? WORK_IN_PROGRESS : COMMITED;
+
+    // limpiar lista previa
+    free(m->block_numbers);
+    m->block_numbers = NULL;
+    m->block_count   = 0;
+
+    // BLOCKS
+    char** arr = config_get_array_value(cfg, "BLOCKS"); // ["17","2","5",NULL] o NULL/[]
+    if (arr) {
+        size_t c = 0; while (arr[c]) c++;
+        if (c > 0) {
+            m->block_numbers = malloc(sizeof(int) * c);
+            if (!m->block_numbers) {
+                log_error(logger, "[storage/load] sin memoria para block_numbers (c=%zu)", c);
+                for (size_t i = 0; i < c; i++) free(arr[i]);
+                free(arr);
+                config_destroy(cfg);
+                pthread_mutex_unlock(&mutex_metadata);
+                return;
             }
-        } else if (strncmp(line, "LISTA_BLOQUES=", 14) == 0) {
-            char* ptr = line + 14;
-            for (uint32_t i = 0; i < m->block_count && ptr; i++) {
-                m->block_numbers[i] = atoi(ptr);
-                ptr = strchr(ptr, ',');
-                if (ptr) ptr++; // saltear coma
+            for (size_t i = 0; i < c; i++) {
+                m->block_numbers[i] = atoi(arr[i]);
+                free(arr[i]);
             }
+            m->block_count = (uint32_t)c;
+            free(arr);
+        } else {
+            free(arr); // lista vacía []
         }
     }
-    fclose(f);
-    return m;
-}
 
+    config_destroy(cfg);
+    pthread_mutex_unlock(&mutex_metadata);
+}
 
 // Funciones de Diccionario global de workers
 void agregar_worker(char* worker_id, int socket_fd) {

@@ -399,7 +399,7 @@ int eliminar_logical_block(char* logical_path) {
 int actualizar_metadata_config(char* path_metadata, int nuevo_tamanio, char* blocks_str) {
     t_config* meta = config_create((char*)path_metadata);
     if (!meta) return -1;
-    config_set_value(meta, "TAMANO", string_itoa(nuevo_tamanio));
+    config_set_value(meta, "TAMAÑO", string_itoa(nuevo_tamanio));
     config_set_value(meta, "BLOCKS", (char*)blocks_str);
     config_save(meta);
     config_destroy(meta);
@@ -426,41 +426,54 @@ void crear_directorio_file_tag(char* file, char* tag) {
 void asignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, int block_size, t_bitarray* bitmap, int total_blocks) {
     pthread_mutex_lock(&mutex_bitmap);
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
-    if (nuevos_bloques <= meta->block_count) return;
-
-    fs->block_count;
+    if (nuevos_bloques <= meta->block_count) {
+        pthread_mutex_unlock(&mutex_bitmap);
+        return;
+    }
 
     meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
     for (uint32_t i = meta->block_count; i < nuevos_bloques; ++i) {
         int bloque = -1;
-        for (uint32_t j = 0; j < total_blocks; ++j) {
+        for (uint32_t j = 0; j < (uint32_t)total_blocks; ++j) {
             if (!bitarray_test_bit(bitmap, j)) {
-                bloque = j;
+                bloque = (int)j;
                 bitarray_set_bit(bitmap, j);
                 break;
             }
         }
-        meta->block_numbers[i] = bloque;
-        // Si no hay más bloques libres, deberías manejar el error
+        meta->block_numbers[i] = bloque; // si queda -1, arriba lo detectamos
     }
     meta->block_count = nuevos_bloques;
+
+    msync(bitmap->bitarray, bitmap->size, MS_SYNC);
     pthread_mutex_unlock(&mutex_bitmap);
 }
+
 
 // Desasignar bloques físicos sobrantes de un File:Tag
 void desasignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, t_bitarray* bitmap, int block_size) {
     pthread_mutex_lock(&mutex_bitmap);
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
-    if (nuevos_bloques >= meta->block_count) return;
+    if (nuevos_bloques >= meta->block_count) {
+        pthread_mutex_unlock(&mutex_bitmap);
+        return;
+    }
 
     for (uint32_t i = nuevos_bloques; i < meta->block_count; ++i) {
         int bloque = meta->block_numbers[i];
         bitarray_clean_bit(bitmap, bloque);
     }
     meta->block_count = nuevos_bloques;
-    meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
+    meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * (nuevos_bloques > 0 ? nuevos_bloques : 1));
+    if (nuevos_bloques == 0) {
+        free(meta->block_numbers);
+        meta->block_numbers = NULL;
+    }
+
+    msync(bitmap->bitarray, bitmap->size, MS_SYNC);
     pthread_mutex_unlock(&mutex_bitmap);
 }
+
 
 // Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
 void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, int block_size) {
