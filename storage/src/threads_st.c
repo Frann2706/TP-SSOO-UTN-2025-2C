@@ -51,35 +51,43 @@ void* atender_cliente(void* args) {
                 handle_create(socket_cliente, logger);
                 break;   
             }
+            
             case OP_TRUNCATE:{
                 handle_truncate(socket_cliente, logger);
                 break; 
             }
+            
             case OP_TAG:{    
                 handle_tag(socket_cliente, logger);
                 break;     
             }
+            
             case OP_COMMIT:{
                 handle_commit(socket_cliente, logger);
                 break;     
             }
+            
             case OP_READ_BLOCK:{  
-                handle_read_block(socket_cliente, logger);
+                //handle_read_block(socket_cliente, logger);
                 break;
             }
+            
             case OP_WRITE_BLOCK:{
-                handle_write_block(socket_cliente, logger);
+                //handle_write_block(socket_cliente, logger);
                 break;
             }
+            
             case OP_DELETE:{
                 handle_delete(socket_cliente, logger);
                 break;
             }
+
             case HANDSHAKE_STORAGE:{
                 handle_handshake_storage(socket_cliente, logger);
                 break;
             }
             case -1:{
+                quitar_worker_por_socket(socket_cliente);
                 liberar_conexion(socket_cliente);
                 break;
             }

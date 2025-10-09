@@ -30,9 +30,7 @@ extern pthread_mutex_t mutex_metadata;
 
 // CREATE
 void handle_create(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
-
-    pthread_mutex_lock(&mutex_metadata);
+    //usleep(retardo_operacion * 1000);
 
     // recibir paquete como t_list*
     t_list* valores = recibir_paquete(socket_cliente);
@@ -40,7 +38,7 @@ void handle_create(int socket_cliente, t_log* logger) {
         log_error(logger, "handle_create: recibir_paquete devolvio NULL");
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -50,7 +48,7 @@ void handle_create(int socket_cliente, t_log* logger) {
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -61,14 +59,16 @@ void handle_create(int socket_cliente, t_log* logger) {
 
     int query_id = *query_id_ptr;
 
-    log_info(logger, "CREATE %s:%s (query_id=%d)", nombre_archivo, nombre_tag, query_id);
-
-    // logica
+    log_info(logger, "## %d - File Creado %s:%s ", query_id, nombre_archivo, nombre_tag);
 
     crear_directorio_file_tag(nombre_archivo, nombre_tag);
+    log_info(logger, "1");
 
     char* path = path_metadata(nombre_archivo, nombre_tag);
+    log_info(logger, "2");
+
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
+    log_info(logger, "3");
     t_file_tag_metadata_save(path, meta);
 
     t_file_tag_metadata_destroy(meta);
@@ -80,23 +80,17 @@ void handle_create(int socket_cliente, t_log* logger) {
 
     list_destroy_and_destroy_elements(valores, free);
 
-    pthread_mutex_unlock(&mutex_metadata);
 }
 
 // TRUNCATE
 void handle_truncate(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
-
-    pthread_mutex_lock(&mutex_metadata);
-    pthread_mutex_lock(&mutex_bitmap);
+    //usleep(retardo_operacion * 1000);
 
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
         log_error(logger, "handle_truncate: recibir_paquete devolvio NULL");
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_bitmap);
-        pthread_mutex_unlock(&mutex_metadata);
         return;
     }
 
@@ -105,8 +99,6 @@ void handle_truncate(int socket_cliente, t_log* logger) {
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_bitmap);
-        pthread_mutex_unlock(&mutex_metadata);
         return;
     }
 
@@ -131,8 +123,8 @@ void handle_truncate(int socket_cliente, t_log* logger) {
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_bitmap);
-        pthread_mutex_unlock(&mutex_metadata);
+        
+        
         return;
     }
 
@@ -161,23 +153,18 @@ void handle_truncate(int socket_cliente, t_log* logger) {
 
     list_destroy_and_destroy_elements(valores, free);
 
-    pthread_mutex_unlock(&mutex_bitmap);
-    pthread_mutex_unlock(&mutex_metadata);
 }
 
 
 // TAG (Clonar File:Tag)
 void handle_tag(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
-
-    pthread_mutex_lock(&mutex_metadata);
+    //usleep(retardo_operacion * 1000);
 
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
         log_error(logger, "handle_tag: recibir_paquete devolvió NULL");
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_metadata);
         return;
     }
 
@@ -187,7 +174,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -213,7 +200,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
     t_file_tag_metadata_load(path_src, meta_src);
@@ -231,7 +218,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
         list_destroy_and_destroy_elements(valores, free);
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -272,14 +259,13 @@ void handle_tag(int socket_cliente, t_log* logger) {
 
     list_destroy_and_destroy_elements(valores, free);
 
-    pthread_mutex_unlock(&mutex_metadata);
+    
 }
 
 // COMMIT
 void handle_commit(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    //usleep(retardo_operacion * 1000);
 
-    pthread_mutex_lock(&mutex_metadata);
     pthread_mutex_lock(&mutex_hash_index);
 
     t_list* valores = recibir_paquete(socket_cliente);
@@ -288,7 +274,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
         pthread_mutex_unlock(&mutex_hash_index);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -299,7 +285,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
         pthread_mutex_unlock(&mutex_hash_index);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -321,7 +307,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
         int resultado_err = 0;
         send(socket_cliente, &resultado_err, sizeof(int), 0);
         pthread_mutex_unlock(&mutex_hash_index);
-        pthread_mutex_unlock(&mutex_metadata);
+        
         return;
     }
 
@@ -341,18 +327,16 @@ void handle_commit(int socket_cliente, t_log* logger) {
 
     list_destroy_and_destroy_elements(valores, free);
     pthread_mutex_unlock(&mutex_hash_index);
-    pthread_mutex_unlock(&mutex_metadata);
+    
 }
 
 // READ Y BLOCK FALTAN Q LLEGUEN LOS PARAMETROS DE PARTE DEL WORKER(LUCHARDO)
 
-
+/*
 // READ_BLOCK
 void handle_read_block(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    //usleep(retardo_operacion * 1000);
 
-    pthread_mutex_lock(&mutex_metadata);
-    pthread_mutex_lock(&mutex_bitmap);
 
     char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
     int base_direccion = 0, tamanio_lectura = 0;
@@ -363,13 +347,11 @@ void handle_read_block(int socket_cliente, t_log* logger) {
 
     log_info(logger, "READ_BLOCK %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_lectura);
 
-    usleep(retardo_aceso_bloque * 1000);
+    //usleep(retardo_aceso_bloque * 1000);
 
     // Leer del bloque correspondiente 
     char* buffer_leido = calloc(1, tamanio_lectura);
-    int resultado_lectura = read_block_file_tag(
-        file, tag, base_direccion, tamanio_lectura, buffer_leido, NULL, block_size
-    );
+    int resultado_lectura = read_block_file_tag(file, tag, base_direccion, tamanio_lectura, buffer_leido, NULL, block_size);
 
     if (resultado_lectura == 0) {
         int num_bloque = base_direccion / block_size;
@@ -382,16 +364,14 @@ void handle_read_block(int socket_cliente, t_log* logger) {
     }
     free(buffer_leido);
 
-    pthread_mutex_unlock(&mutex_bitmap);
-    pthread_mutex_unlock(&mutex_metadata);
+    
+    
 }
 
 // WRITE_BLOCK
 void handle_write_block(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    //usleep(retardo_operacion * 1000);
 
-    pthread_mutex_lock(&mutex_metadata);
-    pthread_mutex_lock(&mutex_bitmap);
 
     char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
     int base_direccion = 0, tamanio_escritura = 0;
@@ -404,11 +384,9 @@ void handle_write_block(int socket_cliente, t_log* logger) {
 
     log_info(logger, "WRITE_BLOCK %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_escritura);
 
-    usleep(retardo_aceso_bloque * 1000);
+    //usleep(retardo_aceso_bloque * 1000);
 
-    int resultado_escritura = write_block_file_tag(
-        file, tag, base_direccion, tamanio_escritura, buffer, NULL, block_size
-    );
+    int resultado_escritura = write_block_file_tag(file, tag, base_direccion, tamanio_escritura, buffer, NULL, block_size);
 
     if (resultado_escritura == 0) {
         int num_bloque = base_direccion / block_size;
@@ -423,16 +401,15 @@ void handle_write_block(int socket_cliente, t_log* logger) {
 
     free(buffer);
 
-    pthread_mutex_unlock(&mutex_bitmap);
-    pthread_mutex_unlock(&mutex_metadata);
+    
+    
 }
+*/
 
 // DELETE
 void handle_delete(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    //usleep(retardo_operacion * 1000);
 
-    pthread_mutex_lock(&mutex_metadata);
-    pthread_mutex_lock(&mutex_bitmap);
 
     t_list* args = recibir_paquete(socket_cliente);
 
@@ -457,20 +434,19 @@ void handle_delete(int socket_cliente, t_log* logger) {
     // Libero memoria de la lista y sus elementos
     list_destroy_and_destroy_elements(args, free);
 
-    pthread_mutex_unlock(&mutex_bitmap);
-    pthread_mutex_unlock(&mutex_metadata);
+    
+    
 }
 
 
 // HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    ////usleep(retardo_operacion * 1000);
 
     log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
     char* id = recibir_nombre(socket_cliente, logger);
-    
-    log_info(logger, "se conectó el worker con id %s", id);
-    // Crear basura DE LISTA O ALGO DE WOREKRs
+
+    agregar_worker(id, socket_cliente);
 
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = HANDSHAKE_WORKER;

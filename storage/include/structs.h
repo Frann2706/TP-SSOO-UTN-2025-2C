@@ -29,8 +29,6 @@ typedef struct {
     char hash_index_path[MAX_BLOCK_PATH];
     char physical_blocks_dir[MAX_BLOCK_PATH];
     char files_dir[MAX_BLOCK_PATH];
-    pthread_mutex_t mutex_bitmap;
-    pthread_mutex_t mutex_metadata;
 } t_storage_fs;
 
 // Metadata de un File:Tag
@@ -42,6 +40,23 @@ typedef struct {
     int* block_numbers;             // Array con índices de bloques físicos
     uint32_t block_count;           // Cantidad de bloques asignados
 } t_file_tag_metadata;
+
+typedef struct{
+    char* id;
+    int socket;
+} t_worker;
+
+t_file_tag_metadata* t_file_tag_metadata_create( char* nombre_archivo,  char* nombre_tag);
+
+void t_file_tag_metadata_save( char* path, t_file_tag_metadata* m);
+
+void t_file_tag_metadata_destroy(t_file_tag_metadata* m);
+
+t_file_tag_metadata* t_file_tag_metadata_load( char* path, t_file_tag_metadata* m);
+
+void agregar_worker(char* worker_id, int socket_fd);
+void quitar_worker_por_socket(int socket_fd);
+void free_worker(void* ptr);
 
 
 #endif

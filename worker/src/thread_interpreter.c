@@ -146,8 +146,8 @@ void* thread_interpreter(void* arg){
                 p->buffer = malloc(sizeof(t_buffer));
                 p->buffer->size = sizeof(int) * 2; // [qid][pc]
                 p->buffer->stream = malloc(p->buffer->size);
-                memcpy(p->buffer->stream, &qid, sizeof(int));
-                memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
+                memcpy(p->buffer->stream, qid, sizeof(int));
+                memcpy((char*)p->buffer->stream + sizeof(int), pc_inicial, sizeof(int));
 
                 int bytes = p->buffer->size + 2 * sizeof(int);
                 void *a_enviar = serializar_paquete(p, bytes);

@@ -37,13 +37,7 @@ void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio
 
 void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap);
 
-t_file_tag_metadata* t_file_tag_metadata_create(const char* nombre_archivo, const char* nombre_tag);
 
-void t_file_tag_metadata_save(const char* path, t_file_tag_metadata* meta);
-
-void t_file_tag_metadata_destroy(t_file_tag_metadata* meta);
-
-t_file_tag_metadata* t_file_tag_metadata_load(const char* path, t_file_tag_metadata* meta);
 
 
 #endif

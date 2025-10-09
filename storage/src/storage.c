@@ -30,6 +30,10 @@ extern int retardo_aceso_bloque;
 int cant_bloques = 0;
 t_storage_fs* fs = NULL;
 
+extern pthread_mutex_t mutex_bitmap;
+extern pthread_mutex_t mutex_hash_index;
+extern pthread_mutex_t mutex_metadata; 
+
 int mkdir_si_no_existe(char* dir) {
     if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
     return 0;
@@ -53,8 +57,6 @@ int setear_o_usar_fs() {
         fs->fs_size = fs_size;
         fs->block_size = block_size;
         fs->block_count = cant_bloques;
-        pthread_mutex_init(&(fs->mutex_bitmap), NULL);
-        pthread_mutex_init(&(fs->mutex_metadata), NULL);
     }
 
     // Paths principales
@@ -363,24 +365,24 @@ int setear_o_usar_fs() {
 }
 
 int reservar_bloque_fisico(t_storage_fs* fs) {
-    pthread_mutex_lock(&(fs->mutex_bitmap));
+    pthread_mutex_lock(&mutex_bitmap);
     for (int i = 0; i < fs->block_count; i++) {
         if (!bitarray_test_bit(fs->bitmap, i)) {
             bitarray_set_bit(fs->bitmap, i);
             msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
-            pthread_mutex_unlock(&(fs->mutex_bitmap));
+            pthread_mutex_unlock(&mutex_bitmap);
             return i;
         }
     }
-    pthread_mutex_unlock(&(fs->mutex_bitmap));
+    pthread_mutex_unlock(&mutex_bitmap);
     return -1;
 }
 
 void liberar_bloque_fisico(t_storage_fs* fs, int bloque) {
-    pthread_mutex_lock(&(fs->mutex_bitmap));
+    pthread_mutex_lock(&mutex_bitmap);
     bitarray_clean_bit(fs->bitmap, bloque);
     msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
-    pthread_mutex_unlock(&(fs->mutex_bitmap));
+    pthread_mutex_unlock(&mutex_bitmap);
 }
 
 int crear_logical_block(t_storage_fs* fs, char* logical_path, int bloque_fisico) {
@@ -422,7 +424,7 @@ void crear_directorio_file_tag(char* file, char* tag) {
 
 // Asignar bloques físicos a un File:Tag para alcanzar el nuevo tamaño
 void asignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, int block_size, t_bitarray* bitmap, int total_blocks) {
-    pthread_mutex_lock(&(fs->mutex_bitmap));
+    pthread_mutex_lock(&mutex_bitmap);
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
     if (nuevos_bloques <= meta->block_count) return;
 
@@ -442,12 +444,12 @@ void asignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, int b
         // Si no hay más bloques libres, deberías manejar el error
     }
     meta->block_count = nuevos_bloques;
-    pthread_mutex_unlock(&(fs->mutex_bitmap));
+    pthread_mutex_unlock(&mutex_bitmap);
 }
 
 // Desasignar bloques físicos sobrantes de un File:Tag
 void desasignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, t_bitarray* bitmap, int block_size) {
-    pthread_mutex_lock(&(fs->mutex_bitmap));
+    pthread_mutex_lock(&mutex_bitmap);
     uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
     if (nuevos_bloques >= meta->block_count) return;
 
@@ -457,7 +459,7 @@ void desasignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, t_
     }
     meta->block_count = nuevos_bloques;
     meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
-    pthread_mutex_unlock(&(fs->mutex_bitmap));
+    pthread_mutex_unlock(&mutex_bitmap);
 }
 
 // Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
@@ -485,7 +487,7 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
 
 // Leer datos de un bloque físico de un File:Tag
 void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, int block_size) {
-    pthread_mutex_lock(&(fs->mutex_metadata));
+    pthread_mutex_lock(&mutex_metadata);
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];
@@ -498,13 +500,13 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
         fread(buffer, 1, tamanio_lectura, f);
         fclose(f);
     }
-    pthread_mutex_unlock(&(fs->mutex_metadata));
+    pthread_mutex_unlock(&mutex_metadata);
 }
 
 // Escribir datos en un bloque físico de un File:Tag
 void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size) {
-    pthread_mutex_lock(&(fs->mutex_bitmap));
-    pthread_mutex_lock(&(fs->mutex_metadata));
+    pthread_mutex_lock(&mutex_bitmap);
+    pthread_mutex_lock(&mutex_metadata);
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];
@@ -517,15 +519,15 @@ void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio
         fwrite(buffer, 1, tamanio_escritura, f);
         fclose(f);
     }
-    pthread_mutex_unlock(&(fs->mutex_metadata));
-    pthread_mutex_unlock(&(fs->mutex_bitmap));
+    pthread_mutex_unlock(&mutex_metadata);
+    pthread_mutex_unlock(&mutex_bitmap);
 }
 
 // Libera todos los bloques físicos usados por un File:Tag en el bitmap
 void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap) {
-    pthread_mutex_lock(&(fs->mutex_bitmap));
+    pthread_mutex_lock(&mutex_bitmap);
     if (!meta || !bitmap || !meta->block_numbers) {
-        pthread_mutex_unlock(&(fs->mutex_bitmap));
+        pthread_mutex_unlock(&mutex_bitmap);
         return;
     }
     
@@ -537,7 +539,7 @@ void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap) {
     }
 
     msync(bitmap->bitarray, bitmap->size, MS_SYNC);
-    pthread_mutex_unlock(&(fs->mutex_bitmap));
+    pthread_mutex_unlock(&mutex_bitmap);
 }
 
 
