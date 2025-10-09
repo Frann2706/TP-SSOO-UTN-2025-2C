@@ -20,6 +20,11 @@ int fs_size = 0;
 int retardo_operacion = 0;
 int retardo_aceso_bloque = 0;
 
+// Mutex para sincronización
+pthread_mutex_t mutex_bitmap = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_hash_index = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_metadata = PTHREAD_MUTEX_INITIALIZER;
+
 int main(int argc, char* argv[]) {
     /*
     // Buenas gente leyendo esto, esto lo hago xq 
@@ -71,6 +76,11 @@ int main(int argc, char* argv[]) {
 
     fs_size = config_get_int_value(super, "FS_SIZE");
     block_size = config_get_int_value(super, "BLOCK_SIZE");
+
+    int cantidad_bloques = fs_size / block_size;
+    char path_bitmap[256];
+    snprintf(path_bitmap, sizeof(path_bitmap), "%s/bitmap.bin", punto_montaje);
+    inicializar_bitmap(path_bitmap, cantidad_bloques);
 
     //Aca se debería setear el file system
     int resultado = setear_o_usar_fs();
