@@ -305,7 +305,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         // Si tu consigna exige múltiplo de block_size, validalo acá:
         // if (block_size > 0 && (nuevo_tamanio % block_size) != 0) { free(linea_trabajo); return -1; }
 
-        // TODO: storage_truncate(nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
+        storage_truncate(nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         free(linea_trabajo);
@@ -467,7 +467,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         char* archivo_destino = inicio_dst;
         char* tag_destino  = c2 + 1;
 
-        // TODO: storage_tag(archivo_origen, tag_origen, archivo_destino, tag_destino, query_id);
+        storage_tag(archivo_origen, tag_origen, archivo_destino, tag_destino, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin2;
@@ -553,7 +553,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         char* nombre_archivo = inicio_filetag;
         char* nombre_tag     = posicion_dos_puntos + 1;
 
-        // TODO: storage_delete(nombre_archivo, nombre_tag, query_id);
+        storage_delete(nombre_archivo, nombre_tag, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin1;

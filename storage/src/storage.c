@@ -239,9 +239,9 @@ int setear_o_usar_fs() {
             free(dir_blocks); free(dir_files); free(path_bitmap); free(path_hashidx); free(path_superblock);
             return -99;
         }
-        fprintf(f, "TAMANO=%d\n", block_size);
+        fprintf(f, "TAMAÑO=%d\n", block_size);   // con Ñ
         fprintf(f, "ESTADO=WORK_IN_PROGRESS\n");
-        fprintf(f, "BLOQUES=0\n");
+        fprintf(f, "BLOCKS=[0]\n");              // 1 bloque lógico apuntando al físico 0
         fclose(f);
 
         // blocks_hash_index.config + MD5 de block0000
