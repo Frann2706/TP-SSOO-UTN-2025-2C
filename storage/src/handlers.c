@@ -1,17 +1,18 @@
 #include <commons/log.h>
 #include <sys/socket.h>
-#include <stdlib.h>
-#include <string.h>
-#include <op_code.h>
-#include <commons/collections/list.h>
-#include <protocolo.h>
-#include <commons/config.h>
-#include <structs.h>
-#include <storage.h>
-#include <syslog.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/mman.h>
+#include <stdlib.h>
+#include <string.h>
+#include <commons/collections/list.h>
+#include <commons/config.h>
+#include <protocolo.h>
+#include <op_code.h>
+#include <threads_st.h>
+#include <storage.h>
+#include <structs.h>
+#include "handlers.h"
 
 extern char* punto_montaje;
 extern t_log* logger;

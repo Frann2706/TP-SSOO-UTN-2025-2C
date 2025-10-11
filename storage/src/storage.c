@@ -416,38 +416,54 @@ char* path_metadata(char* file, char* tag) {
 void crear_directorio_file_tag(char* file, char* tag) {
     char* dir_file = string_from_format("%s/files/%s", punto_montaje, file);
     char* dir_tag  = string_from_format("%s/%s", dir_file, tag);
+    char* dir_logical = string_from_format("%s/logical_blocks", dir_tag);
+
     mkdir_si_no_existe(dir_file);
     mkdir_si_no_existe(dir_tag);
-    free(dir_file);
+    mkdir_si_no_existe(dir_logical);   // <-- faltaba
+
+    free(dir_logical);
     free(dir_tag);
+    free(dir_file);
 }
 
+
 // Asignar bloques físicos a un File:Tag para alcanzar el nuevo tamaño
+// CAMBIO: los lógicos nuevos apuntan a físico 0 (hard link al bloque 0).
 void asignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, int block_size, t_bitarray* bitmap, int total_blocks) {
+    (void)total_blocks; // ya no usamos esto
+
     pthread_mutex_lock(&mutex_bitmap);
-    uint32_t nuevos_bloques = (nuevo_tamanio + block_size - 1) / block_size;
+
+    uint32_t nuevos_bloques = (nuevo_tamanio <= 0) ? 0u : (uint32_t)((nuevo_tamanio + block_size - 1) / block_size);
     if (nuevos_bloques <= meta->block_count) {
         pthread_mutex_unlock(&mutex_bitmap);
         return;
     }
 
-    meta->block_numbers = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
+    // Asegurar que el bloque físico 0 quede marcado como usado
+    if (!bitarray_test_bit(bitmap, 0)) {
+        bitarray_set_bit(bitmap, 0);
+    }
+
+    int* nuevo_vec = realloc(meta->block_numbers, sizeof(int) * nuevos_bloques);
+    if (!nuevo_vec) {
+        // acá deberías manejar "sin memoria" si tu protocolo lo distingue
+        pthread_mutex_unlock(&mutex_bitmap);
+        return;
+    }
+    meta->block_numbers = nuevo_vec;
+
     for (uint32_t i = meta->block_count; i < nuevos_bloques; ++i) {
-        int bloque = -1;
-        for (uint32_t j = 0; j < (uint32_t)total_blocks; ++j) {
-            if (!bitarray_test_bit(bitmap, j)) {
-                bloque = (int)j;
-                bitarray_set_bit(bitmap, j);
-                break;
-            }
-        }
-        meta->block_numbers[i] = bloque; // si queda -1, arriba lo detectamos
+        meta->block_numbers[i] = 0; // todos los nuevos lógicos → físico 0
     }
     meta->block_count = nuevos_bloques;
 
+    // persistir bitmap (por si marcamos el 0)
     msync(bitmap->bitarray, bitmap->size, MS_SYNC);
     pthread_mutex_unlock(&mutex_bitmap);
 }
+
 
 
 // Desasignar bloques físicos sobrantes de un File:Tag
