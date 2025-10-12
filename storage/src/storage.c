@@ -571,4 +571,113 @@ void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap) {
     pthread_mutex_unlock(&mutex_bitmap);
 }
 
+// Devuelve el número de hard links a un archivo.
+// La usaremos para saber si un bloque físico puede ser liberado.
+long obtener_link_count(const char* path) {
+    struct stat st;
+    if (stat(path, &st) == -1) {
+        // Si el archivo no existe o hay otro error, no tiene links.
+        return 0;
+    }
+    return st.st_nlink;
+}
 
+
+/**
+ * @brief Agranda un File:Tag, agregando nuevos bloques lógicos que apuntan al bloque físico 0.
+ */
+void agrandar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id, t_log* logger) {
+    uint32_t bloques_actuales = meta->block_count;
+    uint32_t bloques_necesarios = (nuevo_tamanio + block_size - 1) / block_size;
+
+    if (bloques_necesarios <= bloques_actuales) return;
+
+    // 1. Redimensionar el array de bloques en la metadata
+    int* nuevos_bloques_ptr = realloc(meta->block_numbers, bloques_necesarios * sizeof(int));
+    if (!nuevos_bloques_ptr) {
+        log_error(logger, "## %d - TRUNCATE (agrandar): No hay memoria para la lista de bloques", query_id);
+        return; // En un caso real, deberías notificar el error al worker
+    }
+    meta->block_numbers = nuevos_bloques_ptr;
+
+    // 2. Crear los nuevos hard links apuntando al bloque físico 0
+    char* path_bloque_fisico_0 = string_from_format("%s/physical_blocks/block0000.dat", punto_montaje);
+
+    for (uint32_t i = bloques_actuales; i < bloques_necesarios; i++) {
+        meta->block_numbers[i] = 0; // Apunta al bloque físico 0
+
+        char* path_bloque_logico = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat",
+                                                      punto_montaje, meta->file_name, meta->tag_name, i);
+
+        // Creamos el hard link
+        if (link(path_bloque_fisico_0, path_bloque_logico) != 0) {
+            log_error(logger, "## %d - TRUNCATE (agrandar): Error al crear hard link %s -> %s",
+                      query_id, path_bloque_fisico_0, path_bloque_logico);
+        } else {
+            log_info(logger, "## %d - Hard Link Agregado: %s:%s - bloque lógico %u al bloque físico 0",
+                     query_id, meta->file_name, meta->tag_name, i);
+        }
+        free(path_bloque_logico);
+    }
+
+    free(path_bloque_fisico_0);
+    meta->block_count = bloques_necesarios;
+}
+
+/**
+ * @brief Achica un File:Tag, eliminando bloques lógicos y liberando los físicos si ya no son referenciados.
+ */
+void achicar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id, t_log* logger) {
+    uint32_t bloques_actuales = meta->block_count;
+    uint32_t bloques_nuevos = (nuevo_tamanio + block_size - 1) / block_size;
+    if (nuevo_tamanio == 0) bloques_nuevos = 0; // Caso especial para tamaño 0
+
+    if (bloques_nuevos >= bloques_actuales) return;
+
+    // 1. Eliminar los hard links y verificar si se pueden liberar los bloques físicos
+    for (uint32_t i = bloques_nuevos; i < bloques_actuales; i++) {
+        int nro_bloque_fisico = meta->block_numbers[i];
+
+        // Path al bloque lógico que vamos a borrar
+        char* path_bloque_logico = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat",
+                                                      punto_montaje, meta->file_name, meta->tag_name, i);
+
+        // Path al bloque físico para chequear sus links
+        char* path_bloque_fisico = string_from_format("%s/physical_blocks/block%04d.dat",
+                                                       punto_montaje, nro_bloque_fisico);
+
+        // Borramos el hard link
+        if (unlink(path_bloque_logico) == 0) {
+            log_info(logger, "## %d - Hard Link Eliminado: %s:%s - bloque lógico %u al bloque físico %d",
+                     query_id, meta->file_name, meta->tag_name, i, nro_bloque_fisico);
+
+            // Verificamos si el bloque físico quedó sin referencias (solo queda la de physical_blocks)
+            if (obtener_link_count(path_bloque_fisico) <= 1) {
+                pthread_mutex_lock(&mutex_bitmap);
+                bitarray_clean_bit(fs->bitmap, nro_bloque_fisico);
+                msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
+                pthread_mutex_unlock(&mutex_bitmap);
+
+                log_info(logger, "## %d - Bloque Físico Liberado: %d", query_id, nro_bloque_fisico);
+                // Aquí también deberías eliminar la entrada del hash en blocks_hash_index.config
+            }
+        } else {
+            log_warning(logger, "## %d - TRUNCATE (achicar): No se pudo eliminar el hard link %s", query_id, path_bloque_logico);
+        }
+
+        free(path_bloque_logico);
+        free(path_bloque_fisico);
+    }
+
+    // 2. Actualizar la metadata
+    meta->block_count = bloques_nuevos;
+    if (bloques_nuevos > 0) {
+        int* nuevos_bloques_ptr = realloc(meta->block_numbers, bloques_nuevos * sizeof(int));
+        if (nuevos_bloques_ptr) {
+            meta->block_numbers = nuevos_bloques_ptr;
+        }
+    } else {
+        free(meta->block_numbers);
+        meta->block_numbers = NULL;
+    }
+}

@@ -130,115 +130,75 @@ void handle_create(int socket_cliente, t_log* logger) {
 // TRUNCATE
 void handle_truncate(int socket_cliente, t_log* logger) {
     usleep(retardo_operacion * 1000);
-    log_info(logger, "TRUNCATE");
+
     t_list* valores = recibir_paquete(socket_cliente);
-    if (!valores) {
-        log_error(logger, "handle_truncate: recibir_paquete devolvio NULL");
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
+    if (!valores || list_size(valores) != 4) {
+        log_error(logger, "handle_truncate: paquete inválido recibido");
+        if(valores) list_destroy_and_destroy_elements(valores, free);
+        send(socket_cliente, &(int){0}, sizeof(int), 0); // Enviar error
         return;
     }
 
-    if (list_size(valores) != 4) {
-        log_error(logger, "handle_truncate: paquete con cantidad de items incorrecta (%d)", list_size(valores));
+    char* nombre_archivo = (char*) list_get(valores, 0);
+    char* nombre_tag = (char*) list_get(valores, 1);
+    int nuevo_tamanio = *((int*) list_get(valores, 2));
+    int query_id = *((int*) list_get(valores, 3));
+
+    log_info(logger, "## %d - TRUNCATE %s:%s a %d bytes", query_id, nombre_archivo, nombre_tag, nuevo_tamanio);
+
+    char* path_meta = path_metadata(nombre_archivo, nombre_tag);
+    if (!path_meta) {
+        log_error(logger, "## %d - TRUNCATE: sin memoria para path", query_id);
         list_destroy_and_destroy_elements(valores, free);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
+        send(socket_cliente, &(int){0}, sizeof(int), 0);
         return;
     }
 
-    char* nombre_archivo   = (char*) list_get(valores, 0);
-    char* nombre_tag       = (char*) list_get(valores, 1);
-    int*  nuevo_tamanio_p  = (int*)  list_get(valores, 2);
-    int*  query_id_p       = (int*)  list_get(valores, 3);
-
-    int nuevo_tamanio = *nuevo_tamanio_p;
-    int query_id      = *query_id_p;
-
-    if (nuevo_tamanio < 0) {
-        log_error(logger, "TRUNCATE %s:%s tamaño negativo (%d) (query_id=%d)", nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
+    // Verificar si el File:Tag existe
+    if (access(path_meta, F_OK) == -1) {
+        log_error(logger, "## %d - Error: File / Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
+        free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
+        send(socket_cliente, &(int){0}, sizeof(int), 0); // FILE_INEXISTENTE
         return;
     }
 
-    log_info(logger, "TRUNCATE %s:%s %d (query_id=%d)", nombre_archivo, nombre_tag, nuevo_tamanio, query_id);
-
-    char* path = path_metadata(nombre_archivo, nombre_tag);
-    if (!path) {
-        log_error(logger, "handle_truncate: path_metadata devolvio NULL");
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        list_destroy_and_destroy_elements(valores, free);
-        return;
-    }
-
-    // Crear meta limpia (evita free de puntero basura dentro de load)
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
-    if (!meta) {
-        log_error(logger, "handle_truncate: sin memoria para metadata");
-        free(path);
-        list_destroy_and_destroy_elements(valores, free);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        return;
-    }
+    t_file_tag_metadata_load(path_meta, meta);
 
-    // Cargar metadata existente
-    t_file_tag_metadata_load(path, meta);
-
-    // Si la consigna prohíbe truncar COMMITED, rechazá:
+    // Regla de negocio: No se puede truncar un archivo confirmado
     if (meta->state == COMMITED) {
-        log_error(logger, "TRUNCATE rechazado: %s:%s está COMMITED", nombre_archivo, nombre_tag);
+        log_error(logger, "## %d - Error: Escritura no permitida. %s:%s está en estado COMMITED.", query_id, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
-        free(path);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
+        free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
+        send(socket_cliente, &(int){0}, sizeof(int), 0); // ESCRITURA_NO_PERMITIDA
         return;
     }
 
-    // Ajuste de bloques
+    // Decidir si agrandar o achicar
     if (nuevo_tamanio > (int)meta->size) {
-        // crecer
-        asignar_bloques_logicos(meta, nuevo_tamanio, block_size, fs->bitmap, cant_bloques);
-
-        // Validar que no haya quedado ningún bloque en -1 (sin espacio)
-        for (uint32_t i = 0; i < meta->block_count; i++) {
-            if (meta->block_numbers[i] < 0) {
-                log_error(logger, "TRUNCATE sin espacio: bloque %u quedó en -1", i);
-                // (opcional) revertir cambios aquí si querés consistencia estricta
-                t_file_tag_metadata_destroy(meta);
-                free(path);
-                int resultado_err = 0;
-                send(socket_cliente, &resultado_err, sizeof(int), 0);
-                list_destroy_and_destroy_elements(valores, free);
-                return;
-            }
-        }
+        agrandar_file_tag(meta, nuevo_tamanio, query_id, logger);
     } else if (nuevo_tamanio < (int)meta->size) {
-        // achicar
-        desasignar_bloques_logicos(meta, nuevo_tamanio, fs->bitmap, block_size);
-        // persistir bitmap
-        msync(fs->bitmap->bitarray, fs->bitmap->size, MS_SYNC);
-    } // igual tamaño: no hacer nada
-
-    // actualizar tamaño y guardar
-    meta->size = (uint32_t)nuevo_tamanio;
-    t_file_tag_metadata_save(path, meta);
-
-    t_file_tag_metadata_destroy(meta); // NO hagas free(meta); destroy ya libera
-    free(path);
-
-    int resultado_ok = LISTO_OK;
-    if (send(socket_cliente, &resultado_ok, sizeof(int), 0) <= 0) {
-        log_error(logger, "handle_truncate: fallo al enviar respuesta");
+        achicar_file_tag(meta, nuevo_tamanio, query_id, logger);
     }
+    // Si el tamaño es igual, no hacemos nada.
 
+    // Actualizar el tamaño final en la metadata y guardarla
+    meta->size = nuevo_tamanio;
+    t_file_tag_metadata_save(path_meta, meta);
+
+    log_info(logger, "## %d - File Truncado %s:%s - Tamaño: %d", query_id, nombre_archivo, nombre_tag, nuevo_tamanio);
+
+    // Limpieza
+    t_file_tag_metadata_destroy(meta);
+    free(path_meta);
     list_destroy_and_destroy_elements(valores, free);
-}
 
+    // Responder OK al Worker
+    int resultado_ok = LISTO_OK;
+    send(socket_cliente, &resultado_ok, sizeof(int), 0);
+}
 
 
 // TAG (Clonar File:Tag)

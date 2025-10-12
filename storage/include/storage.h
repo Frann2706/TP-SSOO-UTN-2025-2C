@@ -20,7 +20,6 @@ int eliminar_logical_block(char* logical_path);
 
 int actualizar_metadata_config(char* path_metadata, int nuevo_tamanio, char* blocks_str);
 
-
 char* path_metadata(char* file, char* tag);
 
 void crear_directorio_file_tag(char* file, char* tag);
@@ -36,6 +35,12 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
 void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size);
 
 void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap);
+
+void agrandar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id, t_log* logger);
+
+void achicar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id, t_log* logger);
+
+long obtener_link_count(const char* path);
 
 
 
