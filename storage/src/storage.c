@@ -681,3 +681,73 @@ void achicar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id
         meta->block_numbers = NULL;
     }
 }
+
+char* calcular_hash_bloque(int nro_bloque_fisico, t_log* logger) {
+    char path_bloque[256];
+    snprintf(path_bloque, sizeof(path_bloque), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico);
+
+    int fd = open(path_bloque, O_RDONLY);
+    if (fd == -1) {
+        log_error(logger, "COMMIT: No se pudo abrir el bloque fisico %d para hashear", nro_bloque_fisico);
+        return NULL;
+    }
+
+    void* contenido = mmap(NULL, block_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (contenido == MAP_FAILED) {
+        log_error(logger, "COMMIT: mmap fallo en el bloque %d", nro_bloque_fisico);
+        close(fd);
+        return NULL;
+    }
+
+    char* hash_md5 = crypto_md5(contenido, block_size);
+
+    munmap(contenido, block_size);
+    close(fd);
+
+    return hash_md5;
+}
+
+int buscar_nro_bloque_por_hash(const char* hash, t_log* logger) {
+    char path_indice[256];
+    snprintf(path_indice, sizeof(path_indice), "%s/blocks_hash_index.config", punto_montaje);
+
+    // Usamos un mutex para proteger el acceso al archivo de hashes
+    pthread_mutex_lock(&mutex_hash_index);
+
+    t_config* config_hash = config_create(path_indice);
+    if (!config_hash) {
+        pthread_mutex_unlock(&mutex_hash_index);
+        return -1;
+    }
+
+    int nro_bloque = -1;
+    if (config_has_property(config_hash, (char*)hash)) {
+        char* valor = config_get_string_value(config_hash, (char*)hash);
+        if (sscanf(valor, "block%04d", &nro_bloque) != 1) {
+            nro_bloque = -1; // Falló el parseo
+        }
+    }
+
+    config_destroy(config_hash);
+    pthread_mutex_unlock(&mutex_hash_index);
+    return nro_bloque;
+}
+
+void agregar_hash_a_indice(const char* hash, int nro_bloque_fisico, t_log* logger) {
+    char path_indice[256];
+    snprintf(path_indice, sizeof(path_indice), "%s/blocks_hash_index.config", punto_montaje);
+
+    pthread_mutex_lock(&mutex_hash_index);
+
+    FILE* f = fopen(path_indice, "a");
+    if (!f) {
+        log_error(logger, "COMMIT: No se pudo abrir %s para agregar el hash", path_indice);
+        pthread_mutex_unlock(&mutex_hash_index);
+        return;
+    }
+
+    fprintf(f, "%s=block%04d\n", hash, nro_bloque_fisico);
+    fclose(f);
+
+    pthread_mutex_unlock(&mutex_hash_index);
+}

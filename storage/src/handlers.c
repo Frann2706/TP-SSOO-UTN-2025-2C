@@ -353,70 +353,76 @@ void handle_tag(int socket_cliente, t_log* logger) {
 // COMMIT
 void handle_commit(int socket_cliente, t_log* logger) {
     usleep(retardo_operacion * 1000);
-    log_info(logger, "COMMIT");
-
-    pthread_mutex_lock(&mutex_hash_index);
 
     t_list* valores = recibir_paquete(socket_cliente);
-    if (!valores) {
-        log_error(logger, "handle_commit: recibir_paquete devolvio NULL");
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_hash_index);
-        
+    if (!valores || list_size(valores) != 3) {
+        log_error(logger, "handle_commit: paquete invalido");
+        if(valores) list_destroy_and_destroy_elements(valores, free);
+        send(socket_cliente, &(int){WTF_ERROR}, sizeof(int), 0);
         return;
     }
 
-    // esperamos 3 items: file, tag, query_id
-    if (list_size(valores) != 3) {
-        log_error(logger, "handle_commit: paquete con cantidad de items incorrecta (%d)", list_size(valores));
-        list_destroy_and_destroy_elements(valores, free);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_hash_index);
-        
-        return;
+    char* nombre_archivo = (char*) list_get(valores, 0);
+    char* nombre_tag     = (char*) list_get(valores, 1);
+    int query_id         = *((int*)list_get(valores, 2));
+
+    log_info(logger, "## %d - COMMIT %s:%s", query_id, nombre_archivo, nombre_tag);
+
+    char* path_meta = path_metadata(nombre_archivo, nombre_tag);
+    t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
+    t_file_tag_metadata_load(path_meta, meta);
+
+    if (meta->state == COMMITED) {
+        log_info(logger, "## %d - COMMIT: %s:%s ya estaba en estado COMMITED.", query_id, nombre_archivo, nombre_tag);
+    } else {
+        // --- LOGICA DE DEDUPLICACION ---
+        for (uint32_t i = 0; i < meta->block_count; i++) {
+            int nro_bloque_actual = meta->block_numbers[i];
+            char* hash_actual = calcular_hash_bloque(nro_bloque_actual, logger);
+            if (!hash_actual) continue; 
+
+            int nro_bloque_existente = buscar_nro_bloque_por_hash(hash_actual, logger);
+
+            if (nro_bloque_existente != -1 && nro_bloque_existente != nro_bloque_actual) {
+                // ¡DEDUPLICACIÓN!
+                log_info(logger, "## %d - Deduplicacion de Bloque: %s:%s Bloque Logico %u se reasigna de %d a %d",
+                         query_id, nombre_archivo, nombre_tag, i, nro_bloque_actual, nro_bloque_existente);
+
+                char* path_logico = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat", punto_montaje, nombre_archivo, nombre_tag, i);
+                char* path_fisico_nuevo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_existente);
+                char* path_fisico_viejo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_actual);
+
+                unlink(path_logico);
+                link(path_fisico_nuevo, path_logico);
+                
+                meta->block_numbers[i] = nro_bloque_existente;
+
+                if (obtener_link_count(path_fisico_viejo) <= 1) {
+                    liberar_bloque_fisico(fs, nro_bloque_actual);
+                    log_info(logger, "## %d - Bloque Fisico Liberado: %d (por deduplicacion)", query_id, nro_bloque_actual);
+                }
+
+                free(path_logico);
+                free(path_fisico_nuevo);
+                free(path_fisico_viejo);
+
+            } else if (nro_bloque_existente == -1) {
+                agregar_hash_a_indice(hash_actual, nro_bloque_actual, logger);
+            }
+            free(hash_actual);
+        }
+        // --- FIN DEDUPLICACION ---
+
+        meta->state = COMMITED;
+        t_file_tag_metadata_save(path_meta, meta);
+        log_info(logger, "## %d - Commit de File:Tag %s:%s", query_id, nombre_archivo, nombre_tag);
     }
-
-    // extraer elementos
-    char* nombre_archivo = (char*) list_get(valores, 0); // string con '\0'
-    char* nombre_tag     = (char*) list_get(valores, 1); // string con '\0'
-    int*  query_id_p     = (int*)  list_get(valores, 2); // puntero a int
-
-    int query_id = *query_id_p; // si lo necesitás para logs
-    log_info(logger, "COMMIT %s:%s (query_id=%d)", nombre_archivo, nombre_tag, query_id);
-
-    // logica
-    char* path = path_metadata(nombre_archivo, nombre_tag);
-    t_file_tag_metadata* meta = malloc(sizeof(t_file_tag_metadata));
-    if (!meta) {
-        log_error(logger, "handle_commit: malloc para meta fallo");
-        free(path);
-        list_destroy_and_destroy_elements(valores, free);
-        int resultado_err = 0;
-        send(socket_cliente, &resultado_err, sizeof(int), 0);
-        pthread_mutex_unlock(&mutex_hash_index);
-        
-        return;
-    }
-
-    t_file_tag_metadata_load(path, meta);
-
-    meta->state = COMMITED;
-    t_file_tag_metadata_save(path, meta);
 
     t_file_tag_metadata_destroy(meta);
-    free(path);
-
-    // Responder OK al cliente
-    int resultado_ok = LISTO_OK;
-    if (send(socket_cliente, &resultado_ok, sizeof(int), 0) <= 0) {
-        log_error(logger, "handle_commit: fallo al enviar respuesta");
-    }
-
+    free(path_meta);
     list_destroy_and_destroy_elements(valores, free);
-    pthread_mutex_unlock(&mutex_hash_index);
-    
+
+    send(socket_cliente, &(int){LISTO_OK}, sizeof(int), 0);
 }
 
 // READ Y BLOCK FALTAN Q LLEGUEN LOS PARAMETROS DE PARTE DEL WORKER(LUCHARDO)

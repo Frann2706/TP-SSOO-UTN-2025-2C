@@ -42,7 +42,9 @@ void achicar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id
 
 long obtener_link_count(const char* path);
 
-
+char* calcular_hash_bloque(int nro_bloque_fisico, t_log* logger);
+int buscar_nro_bloque_por_hash(const char* hash, t_log* logger);
+void agregar_hash_a_indice(const char* hash, int nro_bloque_fisico, t_log* logger);
 
 
 #endif
