@@ -46,8 +46,6 @@ char* calcular_hash_bloque(int nro_bloque_fisico, t_log* logger);
 int buscar_nro_bloque_por_hash(const char* hash, t_log* logger);
 void agregar_hash_a_indice(const char* hash, int nro_bloque_fisico, t_log* logger);
 
-int bitmap_marcar_libre(const char* punto_montaje, int nro_bloque, t_log* logger);
-
 int blocks_hash_index_remove_entry_for_block(const char* punto_montaje, int nro_bloque, t_log* logger);
 
 
