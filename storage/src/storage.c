@@ -32,7 +32,11 @@ t_storage_fs* fs = NULL;
 
 extern pthread_mutex_t mutex_bitmap;
 extern pthread_mutex_t mutex_hash_index;
-extern pthread_mutex_t mutex_metadata; 
+extern pthread_mutex_t mutex_metadata;
+
+#define BLOCKS_INDEX_FILENAME "/fs/blocks_hash_index.config"
+#define BITMAP_FILENAME "/fs/bitmap.bin"
+#define TMP_SUFFIX ".tmp"
 
 int mkdir_si_no_existe(char* dir) {
     if (mkdir(dir, 0777) == -1 && errno != EEXIST) return -1;
@@ -750,4 +754,422 @@ void agregar_hash_a_indice(const char* hash, int nro_bloque_fisico, t_log* logge
     fclose(f);
 
     pthread_mutex_unlock(&mutex_hash_index);
+}
+
+int bitmap_marcar_libre(const char* punto_montaje, int nro_bloque, t_log* logger) {
+    if (!punto_montaje) return -1;
+
+    char* path = string_from_format("%s%s", punto_montaje, BITMAP_FILENAME);
+    if (!path) return -1;
+
+    int fd = open(path, O_RDWR);
+    if (fd == -1) {
+        log_error(logger, "bitmap_marcar_libre: no se pudo abrir bitmap %s: %s", path, strerror(errno));
+        free(path);
+        return -1;
+    }
+
+    /* Adquirir lock exclusivo (blocking) sobre el archivo para evitar concurrencia */
+    struct flock fl;
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = 0;
+    fl.l_len = 0; // todo el archivo
+    if (fcntl(fd, F_SETLKW, &fl) == -1) {
+        log_warning(logger, "bitmap_marcar_libre: fcntl(F_SETLKW) falló para %s: %s", path, strerror(errno));
+        // continuamos, pero es potencial riesgo de carrera
+    }
+
+    /* Obtener tamaño del archivo */
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        log_error(logger, "bitmap_marcar_libre: fstat falló en %s: %s", path, strerror(errno));
+        // liberar lock
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+    off_t bytes = st.st_size;
+    if (bytes <= 0) {
+        log_error(logger, "bitmap_marcar_libre: bitmap vacío o tamaño inválido (%ld) en %s", (long)bytes, path);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    /* Leer todo el bitmap en buffer */
+    char* buffer = malloc(bytes);
+    if (!buffer) {
+        log_error(logger, "bitmap_marcar_libre: malloc falló");
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+    if (lseek(fd, 0, SEEK_SET) == -1) {
+        log_error(logger, "bitmap_marcar_libre: lseek SEEK_SET falló: %s", strerror(errno));
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+    ssize_t rr = read(fd, buffer, bytes);
+    if (rr < 0 || rr != bytes) {
+        log_warning(logger, "bitmap_marcar_libre: se leyeron %zd bytes, se esperaban %ld", rr, (long)bytes);
+        if (rr < 0) {
+            log_error(logger, "bitmap_marcar_libre: read fallo: %s", strerror(errno));
+            free(buffer);
+            struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+            fcntl(fd, F_SETLK, &flu);
+            close(fd);
+            free(path);
+            return -1;
+        }
+    }
+
+    /* Crear bitarray sobre el buffer */
+    t_bitarray* ba = bitarray_create_with_mode(buffer, bytes, LSB_FIRST);
+    if (!ba) {
+        log_error(logger, "bitmap_marcar_libre: no se pudo crear bitarray");
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    /* Validar índice */
+    size_t total_bits = bytes * 8;
+    if ((size_t)nro_bloque < 0 || (size_t)nro_bloque >= total_bits) {
+        log_error(logger, "bitmap_marcar_libre: nro_bloque %d fuera de rango (bits totales: %zu)", nro_bloque, total_bits);
+        bitarray_destroy(ba);
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    /* Limpiar el bit (marcar libre) */
+    bitarray_clean_bit(ba, nro_bloque);
+
+    /* Escribir el buffer modificado en un archivo temporal y renombrar atómicamente */
+    char* tmp_template = string_from_format("%s%s%sXXXXXX", punto_montaje, BITMAP_FILENAME, TMP_SUFFIX);
+    if (!tmp_template) {
+        log_error(logger, "bitmap_marcar_libre: string_from_format falló para tmp_template");
+        bitarray_destroy(ba);
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    int tmp_fd = mkstemp(tmp_template);
+    if (tmp_fd == -1) {
+        log_error(logger, "bitmap_marcar_libre: mkstemp fallo para %s: %s", tmp_template, strerror(errno));
+        free(tmp_template);
+        bitarray_destroy(ba);
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    /* Opcional: forzar permisos */
+    if (fchmod(tmp_fd, 0644) != 0) {
+        log_warning(logger, "bitmap_marcar_libre: fchmod falló en tmp %s: %s", tmp_template, strerror(errno));
+    }
+
+    /* Escribir buffer completo al temporal */
+    ssize_t ww = pwrite(tmp_fd, buffer, bytes, 0);
+    if (ww != bytes) {
+        log_error(logger, "bitmap_marcar_libre: pwrite escribió %zd de %ld bytes en %s: %s", ww, (long)bytes, tmp_template, strerror(errno));
+        close(tmp_fd);
+        remove(tmp_template);
+        free(tmp_template);
+        bitarray_destroy(ba);
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    /* fsync del tmp */
+    if (fsync(tmp_fd) != 0) {
+        log_warning(logger, "bitmap_marcar_libre: fsync fallo en tmp %s: %s", tmp_template, strerror(errno));
+    }
+    close(tmp_fd);
+
+    /* rename atómico tmp -> original (sobrescribe) */
+    if (rename(tmp_template, path) != 0) {
+        log_error(logger, "bitmap_marcar_libre: rename fail %s -> %s : %s", tmp_template, path, strerror(errno));
+        remove(tmp_template);
+        free(tmp_template);
+        bitarray_destroy(ba);
+        free(buffer);
+        struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd, F_SETLK, &flu);
+        close(fd);
+        free(path);
+        return -1;
+    }
+
+    /* fsync del directorio para asegurar persistencia del rename */
+    {
+        char* dirpath = strdup(path);
+        char* slash = strrchr(dirpath, '/');
+        if (slash) *slash = '\0';
+        else {
+            free(dirpath);
+            dirpath = strdup(".");
+        }
+        DIR* d = opendir(dirpath);
+        if (d != NULL) {
+            int dfd = dirfd(d);
+            if (dfd != -1) {
+                if (fsync(dfd) != 0) {
+                    log_warning(logger, "bitmap_marcar_libre: fsync(dir) falló en %s: %s", dirpath, strerror(errno));
+                }
+            } else {
+                log_warning(logger, "bitmap_marcar_libre: dirfd() falló para %s: %s", dirpath, strerror(errno));
+            }
+            closedir(d);
+        } else {
+            log_warning(logger, "bitmap_marcar_libre: No se pudo open dir %s: %s", dirpath, strerror(errno));
+        }
+        free(dirpath);
+    }
+
+    /* cleanup */
+    bitarray_destroy(ba);
+    free(buffer);
+    free(tmp_template);
+
+    /* liberar lock */
+    struct flock flu = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+    fcntl(fd, F_SETLK, &flu);
+    close(fd);
+
+    free(path);
+    log_info(logger, "bitmap_marcar_libre: bloque %d marcado LIBRE en bitmap", nro_bloque);
+    return 0;
+}
+
+int blocks_hash_index_remove_entry_for_block(const char* punto_montaje, int nro_bloque, t_log* logger) {
+    if (!punto_montaje) return -1;
+
+    char* path = string_from_format("%s%s", punto_montaje, BLOCKS_INDEX_FILENAME);
+    if (!path) return -1;
+
+    /* Abrir original para lectura */
+    FILE* f_in = fopen(path, "r");
+    if (!f_in) {
+        log_warning(logger, "blocks_hash_index_remove_entry_for_block: no existe %s (continuando)", path);
+        free(path);
+        return 0;
+    }
+
+    /* Abrir fd para locking (usamos fcntl para portabilidad en vez de flock) */
+    int fd_lock = open(path, O_RDONLY);
+    if (fd_lock == -1) {
+        log_warning(logger, "blocks_hash_index_remove_entry_for_block: no se pudo open(path) para lock %s : %s", path, strerror(errno));
+        /* continuamos sin lock (posible carrera) */
+    } else {
+        struct flock fl;
+        memset(&fl, 0, sizeof(fl));
+        fl.l_type = F_WRLCK;    /* lock exclusivo de escritura */
+        fl.l_whence = SEEK_SET;
+        fl.l_start = 0;
+        fl.l_len = 0;           /* lock sobre todo el archivo */
+
+        if (fcntl(fd_lock, F_SETLKW, &fl) == -1) {
+            log_warning(logger, "blocks_hash_index_remove_entry_for_block: fcntl(F_SETLKW) falló para %s : %s", path, strerror(errno));
+            /* continuamos aún si falla el lock */
+        }
+    }
+
+    /* Crear plantilla para mkstemp */
+    char* tmp_template = string_from_format("%s%s%sXXXXXX", punto_montaje, BLOCKS_INDEX_FILENAME, TMP_SUFFIX);
+    if (!tmp_template) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo string_from_format para tmp_template");
+        if (fd_lock != -1) { /* intentar desbloquear si abrimos fd_lock */
+            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+            fcntl(fd_lock, F_SETLK, &fl_unlock);
+            close(fd_lock);
+        }
+        fclose(f_in);
+        free(path);
+        return -1;
+    }
+
+    int tmp_fd = mkstemp(tmp_template);
+    if (tmp_fd == -1) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: mkstemp fallo para plantilla %s : %s", tmp_template, strerror(errno));
+        if (fd_lock != -1) {
+            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+            fcntl(fd_lock, F_SETLK, &fl_unlock);
+            close(fd_lock);
+        }
+        fclose(f_in);
+        free(path); free(tmp_template);
+        return -1;
+    }
+
+    /* Ajustar permisos si se desea (opcional) */
+    if (fchmod(tmp_fd, 0644) != 0) {
+        log_warning(logger, "blocks_hash_index_remove_entry_for_block: fchmod falló en tmp: %s", strerror(errno));
+    }
+
+    FILE* f_out = fdopen(tmp_fd, "w");
+    if (!f_out) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: fdopen fallo para tmp_fd %d : %s", tmp_fd, strerror(errno));
+        close(tmp_fd);
+        if (fd_lock != -1) {
+            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+            fcntl(fd_lock, F_SETLK, &fl_unlock);
+            close(fd_lock);
+        }
+        fclose(f_in);
+        free(path); free(tmp_template);
+        return -1;
+    }
+
+    char target_suffix[32];
+    snprintf(target_suffix, sizeof(target_suffix), "=block%04d", nro_bloque);
+
+    char* line = NULL;
+    size_t len = 0;
+    ssize_t read;
+    int removed = 0;
+
+    while ((read = getline(&line, &len, f_in)) != -1) {
+        if (read > 0 && line[read - 1] == '\n') line[read - 1] = '\0';
+
+        char* lcopy = str_trim_copy(line); /* debe existir en tu utilitario */
+        if (!lcopy) {
+            log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo al alocar lcopy");
+            continue;
+        }
+
+        if (strlen(lcopy) == 0) {
+            free(lcopy);
+            continue;
+        }
+
+        size_t l = strlen(lcopy);
+        size_t s = strlen(target_suffix);
+        if (l >= s && strcmp(lcopy + l - s, target_suffix) == 0) {
+            removed = 1;
+            log_info(logger, "blocks_hash_index: eliminando entrada %s", lcopy);
+            free(lcopy);
+            continue;
+        }
+
+        if (fprintf(f_out, "%s\n", lcopy) < 0) {
+            log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo al escribir temporal %s: %s", tmp_template, strerror(errno));
+            /* continuamos intentando finalizar */
+        }
+
+        free(lcopy);
+    }
+
+    free(line);
+    line = NULL;
+
+    /* Asegurar persistencia del tmp */
+    if (fflush(f_out) != 0) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: fflush falló en %s : %s", tmp_template, strerror(errno));
+    }
+    int fd_out = fileno(f_out);
+    if (fd_out == -1) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: fileno fallo en %s", tmp_template);
+    } else {
+        if (fsync(fd_out) != 0) {
+            log_error(logger, "blocks_hash_index_remove_entry_for_block: fsync falló en %s : %s", tmp_template, strerror(errno));
+        }
+    }
+
+    fclose(f_in);
+    fclose(f_out);
+
+    if (!removed) {
+        if (remove(tmp_template) != 0) {
+            log_warning(logger, "blocks_hash_index_remove_entry_for_block: no se pudo eliminar temporal %s: %s", tmp_template, strerror(errno));
+        } else {
+            log_debug(logger, "blocks_hash_index_remove_entry_for_block: no se encontraron entradas para block %d (tmp eliminado)", nro_bloque);
+        }
+        if (fd_lock != -1) {
+            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+            fcntl(fd_lock, F_SETLK, &fl_unlock);
+            close(fd_lock);
+        }
+        free(path); free(tmp_template);
+        return 0;
+    }
+
+    /* rename atómico */
+    if (rename(tmp_template, path) != 0) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: rename fail %s -> %s : %s", tmp_template, path, strerror(errno));
+        remove(tmp_template);
+        if (fd_lock != -1) {
+            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+            fcntl(fd_lock, F_SETLK, &fl_unlock);
+            close(fd_lock);
+        }
+        free(path); free(tmp_template);
+        return -1;
+    }
+
+    /* fsync del directorio para asegurar persistencia del rename */
+    {
+        char* dirpath = strdup(path);
+        char* slash = strrchr(dirpath, '/');
+        if (slash) *slash = '\0';
+        else { free(dirpath); dirpath = strdup("."); }
+
+        DIR* d = opendir(dirpath);
+        if (d != NULL) {
+            int dfd = dirfd(d);
+            if (dfd != -1) {
+                if (fsync(dfd) != 0) {
+                    log_warning(logger, "blocks_hash_index_remove_entry_for_block: fsync(dir) falló en %s: %s", dirpath, strerror(errno));
+                }
+            } else {
+                log_warning(logger, "blocks_hash_index_remove_entry_for_block: dirfd() falló para %s: %s", dirpath, strerror(errno));
+            }
+            closedir(d);
+        } else {
+            log_warning(logger, "blocks_hash_index_remove_entry_for_block: No se pudo abrir directorio %s: %s", dirpath, strerror(errno));
+        }
+        free(dirpath);
+    }
+
+    /* liberar lock (unlock con fcntl) */
+    if (fd_lock != -1) {
+        struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
+        fcntl(fd_lock, F_SETLK, &fl_unlock);
+        close(fd_lock);
+    }
+
+    free(path);
+    free(tmp_template);
+
+    log_info(logger, "blocks_hash_index_remove_entry_for_block: entrada(s) removida(s) para block %d", nro_bloque);
+    return 0;
 }
