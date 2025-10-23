@@ -41,8 +41,9 @@ void* planificador(void* args) {
             intentar_despachar_prioridades(logger);
         
     }
-    return NULL;
+    
 }
+        return NULL;
 }
 
 

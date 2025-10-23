@@ -266,6 +266,8 @@ void* atender_cliente(void* arg) {
                     }
                     pthread_mutex_unlock(&mutex_workers);
                     sem_post(&sem_worker_libre);
+                    sem_post(&sem_query_ready);
+                    
                     break;
                 }
 
@@ -325,6 +327,7 @@ void* atender_cliente(void* arg) {
                 }
                 pthread_mutex_unlock(&mutex_workers);
                 sem_post(&sem_worker_libre);
+                sem_post(&sem_query_ready);
 
                 // liberar la query del diccionario (EXIT)
                 if (q) {
@@ -363,6 +366,7 @@ void* atender_cliente(void* arg) {
                     }
                     pthread_mutex_unlock(&mutex_workers);
                     sem_post(&sem_worker_libre);
+                    sem_post(&sem_query_ready);
                     break;
                 }
 
@@ -397,6 +401,7 @@ void* atender_cliente(void* arg) {
                 }
                 pthread_mutex_unlock(&mutex_workers);
                 sem_post(&sem_worker_libre);
+                sem_post(&sem_query_ready);
 
                 // 4) re-encolar la query en READY (NO se toca g_qc_by_sock)
                 if (q) {

@@ -166,22 +166,23 @@ void enviar_ejecutar_query(int sock, int qid,  char* path, int pc) {
 
 /* ========= BUSQUEDA DE QUERYS ========= */ 
 
+// externthreads.c
 t_qc_query* buscar_qc_por_sock(int qc_sock) {
-    if (!g_qc_by_sock) return NULL;
-    // OJO: dictionary_keys devuelve referencias a las keys; no las liberes
-    t_list* keys = dictionary_keys(g_qc_by_sock);
-    t_qc_query* res = NULL;
-    for (int i = 0; i < list_size(keys); ++i) {
-        char* k = list_get(keys, i);
-        t_qc_query* q = dictionary_get(g_qc_by_sock, k);
-        if (q && q->qc_sock == qc_sock) { res = q; break; }
-    }
-    list_destroy(keys);
+if (!g_qc_by_sock) return NULL;
+
+    char keybuf[32];
+    snprintf(keybuf, sizeof(keybuf), "%d", qc_sock);
+
+    pthread_mutex_lock(&mutex_qc_inbox); 
+    t_qc_query* res = dictionary_get(g_qc_by_sock, keybuf);
+    pthread_mutex_unlock(&mutex_qc_inbox);
+
     return res;
 }
 
 t_qc_query* buscar_qc_por_id(int query_id) { //Lista global de queries
     if (!g_qc_by_sock) return NULL;
+    pthread_mutex_lock(&mutex_qc_inbox);
     t_list* keys = dictionary_keys(g_qc_by_sock);
     t_qc_query* res = NULL;
     for (int i = 0; i < list_size(keys); ++i) {
@@ -190,6 +191,7 @@ t_qc_query* buscar_qc_por_id(int query_id) { //Lista global de queries
         if (q && q->query_id == query_id) { res = q; break; }
     }
     list_destroy(keys);
+    pthread_mutex_unlock(& mutex_qc_inbox);
     return res;
 }
 

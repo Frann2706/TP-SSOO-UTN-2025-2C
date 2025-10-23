@@ -119,69 +119,93 @@ void solicitar_desalojo(int worker_sock) {
 
 
 /* ====== Planificación: PRIORIDADES con desalojo ====== */
+/* ====== Planificación: PRIORIDADES con desalojo ====== */
 void intentar_despachar_prioridades(t_log* logger) {
     /* 0) Asegurá READY ordenada por prioridad ascendente (0 = mejor) */
-    ordenar_ready();
+        ordenar_ready();
 
-    /* 1) Asignar READY -> Workers libres */
-    pthread_mutex_lock(&mutex_workers);
-    for (int i = 0; i < list_size(g_workers); ++i) {
+        /* 1) Asignar READY -> Workers libres */
+        pthread_mutex_lock(&mutex_workers);
+        for (int i = 0; i < list_size(g_workers); ++i) {
         t_worker* w = list_get(g_workers, i);
-        if (!w || w->current_qid != -1) continue;
+        if (!w || w->current_qid != -1) continue; // Sigue si el worker está ocupado
 
+        // Buscamos una query en READY (si hay)
         pthread_mutex_lock(&mutex_ready);
         t_qc_query* q = (!list_is_empty(g_ready)) ? list_remove(g_ready, 0) : NULL;
         pthread_mutex_unlock(&mutex_ready);
 
-        if (!q) continue;
+        if (!q) continue; // No hay (más) queries en READY
 
+        // --- Despachar la query al worker libre ---
         enviar_ejecutar_query(w->sock, q->query_id, q->path, q->pc);
         w->current_qid = q->query_id;
 
+            // Agregamos al diccionario de ejecución
+            // (Protegemos con mutex_qc_inbox, según tu lógica de threads_master.c)
+            pthread_mutex_lock(&mutex_qc_inbox);
         if (!g_exec_by_worker) g_exec_by_worker = dictionary_create();
         char keybuf[32]; snprintf(keybuf, sizeof keybuf, "%d", w->sock);
-        dictionary_put(g_exec_by_worker, strdup(keybuf), q);
+                /* Usamos strdup para la key, ya que dictionary_put no la copia */
+        dictionary_put(g_exec_by_worker, strdup(keybuf), q); 
+                pthread_mutex_unlock(&mutex_qc_inbox);
 
         log_info(logger, "## Se envía la Query %d (%d) al Worker %s",
-                 q->query_id, q->prioridad, w->id);
-    }
-    pthread_mutex_unlock(&mutex_workers);
+        q->query_id, q->prioridad, w->id);
+        }
+        pthread_mutex_unlock(&mutex_workers);
 
-    /* 2) Si todavía quedan READY y no hay workers libres, evaluar desalojo */
-    pthread_mutex_lock(&mutex_ready);
-    t_qc_query* mejor = (!list_is_empty(g_ready)) ? list_get(g_ready, 0) : NULL;
-    pthread_mutex_unlock(&mutex_ready);
-    if (!mejor) return; // no hay nada para comparar/desalojar
 
-    int peor_prio = -1;
-    t_worker* victima = NULL;
+        /* 2) Si todavía quedan READY y no hay workers libres, evaluar desalojo */
+        pthread_mutex_lock(&mutex_ready);
+        t_qc_query* mejor = (!list_is_empty(g_ready)) ? list_get(g_ready, 0) : NULL;
+        pthread_mutex_unlock(&mutex_ready);
+        if (!mejor) return; // No hay nada en READY, así que no hay nada para desalojar
+        int peor_prio = -1;
+        t_worker* victima = NULL;
 
-    pthread_mutex_lock(&mutex_workers);
-    for (int i = 0; i < list_size(g_workers); ++i) {
+            /* * Buscamos la víctima (peor prioridad en EXEC)
+            * Lockeamos AMBOS mutex porque leemos g_workers y g_exec_by_worker
+            */
+        pthread_mutex_lock(&mutex_workers);
+            pthread_mutex_lock(&mutex_qc_inbox); 
+
+        for (int i = 0; i < list_size(g_workers); ++i) {
         t_worker* w = list_get(g_workers, i);
-        if (!w || w->current_qid == -1) continue; // solo en ejecución
+        if (!w || w->current_qid == -1) continue; // solo workers en ejecución
 
-        t_qc_query* qexec = buscar_qc_por_id(w->current_qid);
-        if (!qexec) continue;
+                // --- Búsqueda Eficiente usando el diccionario de ejecución ---
+            char keybuf[32]; 
+            snprintf(keybuf, sizeof keybuf, "%d", w->sock);
+        t_qc_query* qexec = dictionary_get(g_exec_by_worker, keybuf);
+            // -----------------------------------------------------------
+
+        if (!qexec) {
+                    log_warning(logger, "Inconsistencia: Worker %s (sock %d) figura con qid %d pero no está en g_exec_by_worker", w->id, w->sock, w->current_qid);
+                    continue;
+                }
 
         if (qexec->prioridad > peor_prio) {
-            peor_prio = qexec->prioridad;
-            victima   = w;
+        peor_prio = qexec->prioridad;
+        victima = w;
         }
-    }
-    pthread_mutex_unlock(&mutex_workers);
+        }
+            pthread_mutex_unlock(&mutex_qc_inbox); 
+        pthread_mutex_unlock(&mutex_workers);
 
-    if (victima && mejor->prioridad < peor_prio) {
+
+            /* 3) Si encontramos una víctima y la mejor de READY es mejor... desalojamos */
+        if (victima && mejor->prioridad < peor_prio) {
         log_info(logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: PRIORIDAD",
-                 victima->current_qid, peor_prio, victima->id);
+        victima->current_qid, peor_prio, victima->id);
         solicitar_desalojo(victima->sock);
-        /* Cuando llegue OP_WORKER_DESALOJADO [qid, pc] en threads_master.c:
-           - actualizar q->pc
-           - remover mapping en g_exec_by_worker
-           - marcar worker libre (w->current_qid = -1)
-           - reencolar la query en READY
-           - ordenar_ready()
-           - sem_post(&sem_query_ready) para replanificar
+        /* * Cuando el Worker responda con OP_WORKER_DESALOJADO:
+        * - El handler en threads_master.c deberá:
+        * - Actualizar q->pc
+        * - Remover el mapping de g_exec_by_worker
+        * - Marcar el worker como libre (w->current_qid = -1)
+        * - Reencolar la query (q) en g_ready
+        * - postear sem_worker_libre y sem_query_ready
         */
-    }
-}
+        }
+        }
