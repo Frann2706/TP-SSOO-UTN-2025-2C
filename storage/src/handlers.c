@@ -440,11 +440,8 @@ void handle_read_block(int socket_cliente, t_log* logger) {
     if (!valores || list_size(valores) != 3) {
         log_error(logger, "handle_read_block: Paquete inválido (esperaba 3 items).");
         if(valores) list_destroy_and_destroy_elements(valores, free);
-        t_paquete* err_pkg = malloc(sizeof(t_paquete));
-        err_pkg->codigo_operacion = error_code_respuesta;
-        crear_buffer(err_pkg);
-        enviar_paquete(err_pkg, socket_cliente);
-        eliminar_paquete(err_pkg);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -461,11 +458,8 @@ void handle_read_block(int socket_cliente, t_log* logger) {
         log_error(logger, "[Storage] - Error READ_BLOCK: File / Tag inexistente: %s:%s", nombre_archivo, nombre_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
-        t_paquete* err_pkg = malloc(sizeof(t_paquete));
-        err_pkg->codigo_operacion = error_code_respuesta;
-        crear_buffer(err_pkg);
-        enviar_paquete(err_pkg, socket_cliente);
-        eliminar_paquete(err_pkg);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -478,11 +472,8 @@ void handle_read_block(int socket_cliente, t_log* logger) {
                   nro_bloque_logico, meta->block_count, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
         list_destroy_and_destroy_elements(valores, free);
-        t_paquete* err_pkg = malloc(sizeof(t_paquete));
-        err_pkg->codigo_operacion = error_code_respuesta;
-        crear_buffer(err_pkg);
-        enviar_paquete(err_pkg, socket_cliente);
-        eliminar_paquete(err_pkg);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -500,11 +491,8 @@ void handle_read_block(int socket_cliente, t_log* logger) {
         log_error(logger, "[Storage] - Error READ_BLOCK: No se pudo abrir (fopen) el bloque físico %d (%s): %s",
                    nro_bloque_fisico, path_bloque_fisico, strerror(errno));
         list_destroy_and_destroy_elements(valores, free);
-        t_paquete* err_pkg = malloc(sizeof(t_paquete));
-        err_pkg->codigo_operacion = error_code_respuesta;
-        crear_buffer(err_pkg);
-        enviar_paquete(err_pkg, socket_cliente);
-        eliminar_paquete(err_pkg);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -517,11 +505,8 @@ void handle_read_block(int socket_cliente, t_log* logger) {
                   nro_bloque_fisico, bytes_leidos, block_size);
         free(buffer_bloque);
         list_destroy_and_destroy_elements(valores, free);
-        t_paquete* err_pkg = malloc(sizeof(t_paquete));
-        err_pkg->codigo_operacion = error_code_respuesta;
-        crear_buffer(err_pkg);
-        enviar_paquete(err_pkg, socket_cliente);
-        eliminar_paquete(err_pkg);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
