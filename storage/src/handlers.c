@@ -429,41 +429,122 @@ void handle_commit(int socket_cliente, t_log* logger) {
 
 // READ Y BLOCK FALTAN Q LLEGUEN LOS PARAMETROS DE PARTE DEL WORKER(LUCHARDO)
 
-/*
+
 // READ_BLOCK
 void handle_read_block(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    usleep(retardo_operacion * 1000); // Retardo general
 
+    t_list* valores = recibir_paquete(socket_cliente);
+    op_code error_code_respuesta = WTF_ERROR;
 
-    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
-    int base_direccion = 0, tamanio_lectura = 0;
-    recv(socket_cliente, file, sizeof(file), 0);
-    recv(socket_cliente, tag, sizeof(tag), 0);
-    recv(socket_cliente, &base_direccion, sizeof(int), 0);
-    recv(socket_cliente, &tamanio_lectura, sizeof(int), 0);
-
-    log_info(logger, "READ_BLOCK %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_lectura);
-
-    //usleep(retardo_aceso_bloque * 1000);
-
-    // Leer del bloque correspondiente 
-    char* buffer_leido = calloc(1, tamanio_lectura);
-    int resultado_lectura = read_block_file_tag(file, tag, base_direccion, tamanio_lectura, buffer_leido, NULL, block_size);
-
-    if (resultado_lectura == 0) {
-        int num_bloque = base_direccion / block_size;
-        log_info(logger, "## - Bloque Lógico Leído %s:%s - Número de Bloque: %d", file, tag, num_bloque);
-        send(socket_cliente, buffer_leido, tamanio_lectura, 0);
-    } else {
-        log_error(logger, "READ_BLOCK: Error leyendo bloque %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_lectura);
-        int err = -1;
-        send(socket_cliente, &err, sizeof(int), 0);
+    if (!valores || list_size(valores) != 3) {
+        log_error(logger, "handle_read_block: Paquete inválido (esperaba 3 items).");
+        if(valores) list_destroy_and_destroy_elements(valores, free);
+        t_paquete* err_pkg = malloc(sizeof(t_paquete));
+        err_pkg->codigo_operacion = error_code_respuesta;
+        crear_buffer(err_pkg);
+        enviar_paquete(err_pkg, socket_cliente);
+        eliminar_paquete(err_pkg);
+        return;
     }
-    free(buffer_leido);
 
-    
-    
+    char* nombre_archivo = (char*) list_get(valores, 0);
+    char* nombre_tag     = (char*) list_get(valores, 1);
+    int nro_bloque_logico = *((int*) list_get(valores, 2));
+
+    log_info(logger, "[Storage] - READ_BLOCK %s:%s - Bloque Lógico: %d",
+             nombre_archivo, nombre_tag, nro_bloque_logico);
+
+    char* path_meta = path_metadata(nombre_archivo, nombre_tag);
+
+    if (access(path_meta, F_OK) == -1) {
+        log_error(logger, "[Storage] - Error READ_BLOCK: File / Tag inexistente: %s:%s", nombre_archivo, nombre_tag);
+        free(path_meta);
+        list_destroy_and_destroy_elements(valores, free);
+        t_paquete* err_pkg = malloc(sizeof(t_paquete));
+        err_pkg->codigo_operacion = error_code_respuesta;
+        crear_buffer(err_pkg);
+        enviar_paquete(err_pkg, socket_cliente);
+        eliminar_paquete(err_pkg);
+        return;
+    }
+
+    t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
+    t_file_tag_metadata_load(path_meta, meta);
+    free(path_meta);
+
+    if (nro_bloque_logico < 0 || nro_bloque_logico >= (int)meta->block_count) {
+        log_error(logger, "[Storage] - Error READ_BLOCK: Lectura fuera de límite. Bloque %d solicitado, archivo tiene %u bloques (%s:%s).",
+                  nro_bloque_logico, meta->block_count, nombre_archivo, nombre_tag);
+        t_file_tag_metadata_destroy(meta);
+        list_destroy_and_destroy_elements(valores, free);
+        t_paquete* err_pkg = malloc(sizeof(t_paquete));
+        err_pkg->codigo_operacion = error_code_respuesta;
+        crear_buffer(err_pkg);
+        enviar_paquete(err_pkg, socket_cliente);
+        eliminar_paquete(err_pkg);
+        return;
+    }
+
+    int nro_bloque_fisico = meta->block_numbers[nro_bloque_logico];
+    t_file_tag_metadata_destroy(meta);
+
+    char path_bloque_fisico[512];
+    snprintf(path_bloque_fisico, sizeof(path_bloque_fisico), "%s/physical_blocks/block%04d.dat",
+             punto_montaje, nro_bloque_fisico);
+
+    usleep(retardo_aceso_bloque * 1000); // Retardo de acceso
+
+    FILE* fp = fopen(path_bloque_fisico, "rb"); // "rb" para lectura binaria
+    if (fp == NULL) {
+        log_error(logger, "[Storage] - Error READ_BLOCK: No se pudo abrir (fopen) el bloque físico %d (%s): %s",
+                   nro_bloque_fisico, path_bloque_fisico, strerror(errno));
+        list_destroy_and_destroy_elements(valores, free);
+        t_paquete* err_pkg = malloc(sizeof(t_paquete));
+        err_pkg->codigo_operacion = error_code_respuesta;
+        crear_buffer(err_pkg);
+        enviar_paquete(err_pkg, socket_cliente);
+        eliminar_paquete(err_pkg);
+        return;
+    }
+
+    char* buffer_bloque = malloc(block_size);
+    size_t bytes_leidos = fread(buffer_bloque, 1, block_size, fp); // Leer 1 byte, block_size veces
+    fclose(fp);
+
+    if (bytes_leidos != (size_t)block_size) { // fread devuelve size_t
+         log_error(logger, "[Storage] - Error READ_BLOCK: Lectura incompleta (fread) del bloque físico %d (leídos %zu, esperados %d)",
+                  nro_bloque_fisico, bytes_leidos, block_size);
+        free(buffer_bloque);
+        list_destroy_and_destroy_elements(valores, free);
+        t_paquete* err_pkg = malloc(sizeof(t_paquete));
+        err_pkg->codigo_operacion = error_code_respuesta;
+        crear_buffer(err_pkg);
+        enviar_paquete(err_pkg, socket_cliente);
+        eliminar_paquete(err_pkg);
+        return;
+    }
+
+    // Enviar contenido al Worker (igual que antes)
+    t_paquete* paquete_respuesta = malloc(sizeof(t_paquete));
+    paquete_respuesta->codigo_operacion = LISTO_OK;
+    crear_buffer(paquete_respuesta);
+    agregar_a_paquete(paquete_respuesta, buffer_bloque, block_size);
+
+    if (enviar_paquete(paquete_respuesta, socket_cliente) < 0) {
+        log_error(logger, "[Storage] - Error enviando contenido del bloque %d al worker (%s:%s)",
+            nro_bloque_logico, nombre_archivo, nombre_tag);
+    } else {
+        log_info(logger, "## [Storage] - Bloque Lógico Leído %s:%s Número de Bloque: %d",
+                 nombre_archivo, nombre_tag, nro_bloque_logico);
+    }
+
+    free(buffer_bloque);
+    eliminar_paquete(paquete_respuesta);
+    list_destroy_and_destroy_elements(valores, free);
 }
+
+/*
 
 // WRITE_BLOCK
 void handle_write_block(int socket_cliente, t_log* logger) {
