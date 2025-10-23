@@ -92,7 +92,7 @@ void* thread_interpreter(void* arg){
 
             if (flag_desalojo_atomico){
 
-                // Haces el flush IMPLICITO
+                memoria_flush_todos(qid);
 
                 log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
                 
@@ -141,19 +141,16 @@ void* thread_interpreter(void* arg){
             } if (wa_hapen == 1){
                 log_info(logger, "Llegamos a EXIT");
 
-                t_paquete *p = malloc(sizeof(t_paquete));
-                p->codigo_operacion = OP_WORKER_FIN_QUERY; // OK/FIN
-                p->buffer = malloc(sizeof(t_buffer));
-                p->buffer->size = sizeof(int) * 2; // [qid][pc]
-                p->buffer->stream = malloc(p->buffer->size);
-                memcpy(p->buffer->stream, qid, sizeof(int));
-                memcpy((char*)p->buffer->stream + sizeof(int), pc_inicial, sizeof(int));
+                t_paquete* paquete = malloc(sizeof(t_paquete));
+                paquete->codigo_operacion = OP_WORKER_FIN_QUERY;
+                crear_buffer(paquete); // Inicializa el buffer dentro del paquete
 
-                int bytes = p->buffer->size + 2 * sizeof(int);
-                void *a_enviar = serializar_paquete(p, bytes);
-                send(socket_master, a_enviar, bytes, 0);
-                free(a_enviar);
-                eliminar_paquete(p);
+                cargar_int_buffer(paquete->buffer, qid);
+                cargar_int_buffer(paquete->buffer, pc_inicial);
+
+                enviar_paquete(paquete, socket_master);
+
+                eliminar_paquete(paquete);
 
                 free(path);   // <<-- agregar
                 break;
@@ -163,8 +160,8 @@ void* thread_interpreter(void* arg){
             
             if (flag_desalojo_atomico){
 
-                // Haces el flush IMPLICITO
-
+                memoria_flush_todos(qid);
+                
                 log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
                 
                 t_paquete *p = malloc(sizeof(t_paquete));

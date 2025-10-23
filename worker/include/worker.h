@@ -39,4 +39,8 @@ void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id);
 void free_query_data(t_query_data* query);
 
 
+void flush_lista_paginas(t_list* lista, int qid);
+void memoria_flush_todos(int query_id);
+
+
 #endif

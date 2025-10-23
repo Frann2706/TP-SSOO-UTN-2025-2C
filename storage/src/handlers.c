@@ -390,7 +390,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
                 log_info(logger, "## %d - Deduplicacion de Bloque: %s:%s Bloque Logico %u se reasigna de %d a %d",
                          query_id, nombre_archivo, nombre_tag, i, nro_bloque_actual, nro_bloque_existente);
 
-                char* path_logico = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat", punto_montaje, nombre_archivo, nombre_tag, i);
+                char* path_logico       = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat", punto_montaje, nombre_archivo, nombre_tag, i);
                 char* path_fisico_nuevo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_existente);
                 char* path_fisico_viejo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_actual);
 
@@ -642,7 +642,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
      * Nota crítica: NO tomar mutex_bitmap aquí antes de llamar a liberar_bloque_fisico,
      * porque liberar_bloque_fisico ya maneja el locking interno y tomar el mutex externo
      * causaría deadlock.
-     */
+    */
     for (uint32_t i = 0; i < meta->block_count; ++i) {
         int nro_bloque_fisico = meta->block_numbers[i];
 

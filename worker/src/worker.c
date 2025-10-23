@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <memoria.h>
 
+extern int retardo_memoria;
 extern int socket_storage;
 extern int socket_master;
 extern int block_size;
@@ -365,7 +366,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         if (contenido[0] == '\0') { free(linea_trabajo); return -1; }
 
         // TODO: MMU + escritura (y retardo por cada página tocada)
-        // memoria_write(nombre_archivo, nombre_tag, base_direccion, contenido, query_id);
+        memoria_write(nombre_archivo, nombre_tag, base_direccion, contenido, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         free(linea_trabajo);
@@ -423,10 +424,10 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         int tamanio_lectura = atoi(inicio_tam);
 
         // TODO: MMU + lectura (y retardo por cada página tocada)
-        // char* buffer_leido = NULL;
-        // memoria_read(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, query_id, &buffer_leido);
+        char* buffer_leido = NULL;
+        memoria_read(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, query_id, &buffer_leido);
         // enviar buffer_leido al Master si corresponde
-        // free(buffer_leido);
+        free(buffer_leido);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin3;
@@ -497,7 +498,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
 
         // TODO: FLUSH implícito y luego commit en Storage
         // memoria_flush(nombre_archivo, nombre_tag, query_id);
-        // storage_commit(nombre_archivo, nombre_tag, query_id);
+        storage_commit(nombre_archivo, nombre_tag, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin1;
@@ -615,11 +616,14 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
 }
 
 void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){
-    escribir_bytes(nombre_archivo, nombre_tag, base_direccion, contenido, block_size, logger);
+    int tamanio = (int)strlen(contenido);
+    escribir_bytes(nombre_archivo, nombre_tag, base_direccion, (void*)contenido, tamanio, logger);
 }
 
 void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido){
-
+    (void)buffer_leido; // no lo usamos en la variante que responde al Master
+    if (tamanio_lectura <= 0) return;
+    leer_bytes_y_enviar(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, socket_master, logger);
 }
 
 //Tag terminado
@@ -647,7 +651,8 @@ void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, i
 }
 
 void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
-    // Hago flush de las paginas y dsps mando commit
+    
+    memoria_flush(nombre_archivo, nombre_tag, query_id);
 
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_COMMIT;
@@ -661,12 +666,71 @@ void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
 
     eliminar_paquete(paquete);
 
-    // Falta hacer la devolucion (hay q decidir q me devuelve storage)
-
+    int cod_op = recibir_operacion(socket_storage, logger);
+    if (cod_op != LISTO_OK){
+        // Acá podrías mapear códigos de error a tus causas (inexistente, COMMITED, etc.)
+        log_error(logger, "COMMIT fallo en Storage para %s:%s (qid=%d)", nombre_archivo, nombre_tag, query_id);
+        exit(EXIT_FAILURE);
+    }
+    log_info(logger, "## %d - Commit de File:Tag %s:%s OK", query_id, nombre_archivo, nombre_tag);
 }
 
-void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id){
 
+// --- helper: flush de una lista (un solo File:Tag) ---
+void flush_lista_paginas(t_list* lista, int qid) {
+    if (!lista) return;
+
+    for (int i = 0; i < list_size(lista); i++) {
+        t_pagina* pag = list_get(lista, i);
+        if (!pag) continue;
+
+        if (pag->presente && pag->modificada) {
+            // costo de acceso a memoria interna antes del write-back
+            usleep(retardo_memoria * 1000);
+            escribir_pagina_en_storage(pag);
+            pag->modificada = false;
+
+            log_info(logger, "## Query %d: FLUSH - %s:%s - Página %d (Marco %d) persistida", qid, pag->file, pag->tag, pag->nro_pagina, pag->marco);
+        }
+    }
+}
+
+// --- FLUSH de un File:Tag ---
+void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id) {
+    if (!nombre_archivo || !nombre_tag) return;
+
+    char* key = string_from_format("%s:%s", nombre_archivo, nombre_tag);
+
+    pthread_mutex_lock(&mutex_tablas_paginas);
+    t_list* lista = dictionary_get(tablas_paginas, key);
+    pthread_mutex_unlock(&mutex_tablas_paginas);
+
+    if (lista) flush_lista_paginas(lista, query_id);
+    free(key);
+}
+
+// --- FLUSH de TODO lo sucio (todas las entradas del diccionario) ---
+void memoria_flush_todos(int query_id) {
+    // 1) sacar snapshot de las keys sin mantener el lock
+    pthread_mutex_lock(&mutex_tablas_paginas);
+    t_list* keys = dictionary_keys(tablas_paginas); // lista de char* (copias)
+    pthread_mutex_unlock(&mutex_tablas_paginas);
+
+    if (!keys) return;
+
+    // 2) recorrer keys y flushear cada lista
+    for (int i = 0; i < list_size(keys); i++) {
+        char* key = list_get(keys, i);
+
+        pthread_mutex_lock(&mutex_tablas_paginas);
+        t_list* lista = dictionary_get(tablas_paginas, key);
+        pthread_mutex_unlock(&mutex_tablas_paginas);
+
+        if (lista) flush_lista_paginas(lista, query_id);
+    }
+
+    // 3) liberar snapshot de keys
+    list_destroy_and_destroy_elements(keys, free);
 }
 
 //Delete terminado
