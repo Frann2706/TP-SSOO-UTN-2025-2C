@@ -424,7 +424,8 @@ void handle_commit(int socket_cliente, t_log* logger) {
     free(path_meta);
     list_destroy_and_destroy_elements(valores, free);
 
-    send(socket_cliente, &(int){LISTO_OK}, sizeof(int), 0);
+    int resultado_ok = LISTO_OK;
+    send(socket_cliente, &resultado_ok, sizeof(int), 0);
 }
 
 // READ Y BLOCK FALTAN Q LLEGUEN LOS PARAMETROS DE PARTE DEL WORKER(LUCHARDO)
@@ -529,8 +530,8 @@ void handle_read_block(int socket_cliente, t_log* logger) {
     list_destroy_and_destroy_elements(valores, free);
 }
 
-/*
 
+/*
 // WRITE_BLOCK
 void handle_write_block(int socket_cliente, t_log* logger) {
     usleep(retardo_operacion * 1000);
@@ -563,8 +564,6 @@ void handle_write_block(int socket_cliente, t_log* logger) {
     }
 
     free(buffer);
-
-    
     
 }
 */

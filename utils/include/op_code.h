@@ -20,6 +20,7 @@ typedef enum {
     MENSAJE, // Ni idea
     LECTURA_QUERY, // Lectura recibida de Master, ni idea que datos tiene
     FIN_QUERY, // FIN Query
+    FIN_ERROR,
     
 
     // WORKER -> MASTER

@@ -40,8 +40,11 @@ int main(int argc, char* argv[]) {
                 break;
             }
             case FIN_QUERY: {
-                log_info(logger,"## Query Finalizada - <MOTIVO>");
+                log_info(logger,"## Query Finalizada - FIN DE QUERY");
                 break;
+            }
+            case FIN_ERROR:{
+                
             }
             case -1:{
                 log_error(logger, "Se desconectó el Kernel");
