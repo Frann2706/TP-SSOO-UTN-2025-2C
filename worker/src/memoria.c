@@ -202,34 +202,68 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
         pthread_mutex_unlock(&mutex_tablas_paginas);
     }
 
+    
 
-    // Buscar marco libre
+    int marco_destino = -1;
+    t_pagina* victima = NULL;
+
     pthread_mutex_lock(&mutex_marcos);
-    int marco = obtener_marco_libre();
-    if (marco == -1) {
-        marco = reemplazar_pagina(); // FAALTA IMPLEMENTAR
+    
+    marco_destino = obtener_marco_libre();
+    
+    if (marco_destino == -1) {
+        // Es necesario reemplazar
+        int marco_victima = reemplazar_pagina(); // Devuelve la victima (numero marco)
+        
+        if (marco_victima != -1) {
+
+             victima = tabla_marcos[marco_victima]; 
+             marco_destino = marco_victima;
+        } else {
+            // Fallo en reemplazo
+            pthread_mutex_unlock(&mutex_marcos);
+            free(datos);
+            return NULL; 
+        }
+    }
+    
+    //  WRITE-BACK
+    if (victima && victima->modificada) {
+        
+        pthread_mutex_unlock(&mutex_marcos); // Libero marcos durante la escritura en storage
+        
+        escribir_pagina_en_storage(victima); 
+
+        pthread_mutex_lock(&mutex_marcos); 
+        victima->modificada = false; // Ya se escribió, limpia el bit
     }
 
-    if (marco == -1) {
-        free(datos);
-        return NULL; // No hay marco disponible
+    if (victima) {
+        // Limpieza de metadata de la víctima
+        marcar_marco(marco_destino, false); 
+        victima->marco = -1; 
     }
+
+
+
+
+
 
     // Copiar datos en memoria 
-    void* dir = direccion_marco(marco);
+    void* dir = direccion_marco(marco_destino);
     pthread_mutex_lock(&mutex_memoria_interna);
     memcpy(dir, datos, size);
     usleep(retardo_memoria * 1000);
     pthread_mutex_unlock(&mutex_memoria_interna);
 
     // Actualizar página
-    pagina->marco = marco;
+    pagina->marco = marco_destino;
     pagina->presente = true;
     pagina->modificada = false;
     pagina->uso = true;
     pagina->ultima_ref = obtener_timestamp_ms();
-    tabla_marcos[marco] = pagina;
-    marcar_marco(marco, true);
+    tabla_marcos[marco_destino] = pagina;
+    marcar_marco(marco_destino, true);
 
     pthread_mutex_unlock(&mutex_marcos);
 
@@ -279,8 +313,10 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Actualizar métricas y bits
+        pthread_mutex_lock(&mutex_marcos);
         pagina->uso = true;
         pagina->ultima_ref = obtener_timestamp_ms();
+        pthread_mutex_unlock(&mutex_marcos);
         bytes_leidos += bytes_a_leer;
     }
 
@@ -323,9 +359,11 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Marcar como modificada
+        pthread_mutex_lock(&mutex_marcos);
         pagina->modificada = true;
         pagina->uso = true;
         pagina->ultima_ref = obtener_timestamp_ms();
+        pthread_mutex_unlock(&mutex_marcos);
 
         log_info(logger, "WRITE %s:%s - Página %d (Marco %d) - Offset %d - %d bytes escritos",
                  file, tag, nro_pagina, pagina->marco, desplazamiento, bytes_a_escribir);
@@ -353,7 +391,7 @@ int reemplazar_pagina(void) {
 
 
 // ------------ALGORITMO LRU -------------------
-int reemplazo_LRU(void) {
+t_pagina* reemplazo_LRU(void) {
     t_pagina* victima = NULL;
     int marco_victima = -1;
 
@@ -370,30 +408,18 @@ int reemplazo_LRU(void) {
     }
 
     if (!victima) {
-        return -1;
+        return NULL;
     } // No debería pasar si hay que reemplazar
 
-    // Si está modificada -> Write-Back (tu código actual)
-    if (victima->modificada) {
-        escribir_pagina_en_storage(victima);
-        victima->modificada = false;
-    }
-
-    // El marco a retornar es el que ya encontramos
-    int marco = victima->marco; // o marco_victima
-
-    // Marcar como no presente y liberar en el bitmap/tabla_marcos
     victima->presente = false;
-    victima->marco = -1;
-    victima->uso = false; // Se limpia el bit de uso también
+    victima->uso = false;
 
-    marcar_marco(marco, false); // Limpia el bitarray y pone tabla_marcos[marco] = NULL
+    return victima;
     
-    return marco;
 }
 
 // ------------ALGORITMO CLOCK-M -------------------
-int reemplazo_CLOCKM(void) {
+t_pagina* reemplazo_CLOCKM(void) {
     t_pagina* victima = NULL;
 
     for (int ciclo = 0; ciclo < 4; ciclo++) {
@@ -439,26 +465,15 @@ int reemplazo_CLOCKM(void) {
 reemplazar:; // nombre para salir del bucle
     if (!victima) {
         // Si no encuentra victima en todo el ciclo hay algun error
-        return -1;
+        return NULL;
     }
 
     int marco = victima->marco;
 
-    // Si está modificada escribo 
-    if (victima->modificada) {
-        escribir_pagina_en_storage(victima);
-        victima->modificada = false;
-    }
-
-    // Limpieza de metadata
     victima->presente = false;
-    victima->marco = -1;
     victima->uso = false;
-    
-    // Limpieza del marco físico
-    marcar_marco(marco, false); // Limpia bitarray y tabla_marcos[marco] = NULL
 
-    return marco;
+    return victima;
 }
 
 void escribir_pagina_en_storage(t_pagina* pagina) {
