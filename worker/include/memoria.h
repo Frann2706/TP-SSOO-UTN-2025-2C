@@ -80,8 +80,8 @@ int reemplazar_pagina(void);
 
 // Algorimos de Reemplazo
 int reemplazar_pagina(void);
-int reemplazo_LRU(void);
-int reemplazo_CLOCKM(void);
+t_pagina* reemplazo_LRU(void);
+t_pagina* reemplazo_CLOCKM(void);
 
 
 void escribir_pagina_en_storage(t_pagina* pagina);

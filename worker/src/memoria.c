@@ -166,6 +166,9 @@ void liberar_memoria(void) {
 
 t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
 
+    int marco_destino = -1;
+    t_pagina* victima = NULL;
+    
     pthread_mutex_lock(&mutex_tablas_paginas);
     t_pagina* pagina = buscar_pagina(file, tag, nro_pagina);
     pthread_mutex_unlock(&mutex_tablas_paginas);
@@ -203,9 +206,6 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     }
 
     
-
-    int marco_destino = -1;
-    t_pagina* victima = NULL;
 
     pthread_mutex_lock(&mutex_marcos);
     
