@@ -298,6 +298,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         agregar_a_paquete(paquete, (char*)dir_marco + offset, bytes_a_leer);
         ////usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);
+        log_info(logger, "%s, eso leí", ((char*)dir_marco + offset));
 
         // Actualizar métricas y bits
         pthread_mutex_lock(&mutex_marcos);
@@ -309,7 +310,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
     }
 
     // Enviar paquete  a Master
-    enviar_paquete(paquete, socket_master);
+    //enviar_paquete(paquete, socket_master);
     eliminar_paquete(paquete);
 }
 

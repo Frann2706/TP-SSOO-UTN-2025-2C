@@ -226,24 +226,11 @@ void* atender_cliente(void* arg) {
                 break;
             }
 
-
-            
-            
-            
-            
             
             // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
             case OP_WORKER_LECTURA: {
-
+                
             } 
-
-            
-            
-            
-            
-            
-            
-            
             
             
             // ACA MARCAMOS EL WORKER LIBRE Y LIBERAMOS LA QUERY

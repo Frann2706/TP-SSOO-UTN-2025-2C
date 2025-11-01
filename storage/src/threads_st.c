@@ -67,8 +67,8 @@ void* atender_cliente(void* args) {
                 break;     
             }
             
-            case OP_READ_BLOCK:{  
-                //handle_read_block(socket_cliente, logger);
+            case OP_PEDIR_PAGINA:{  
+                handle_pagina_bloque(socket_cliente, logger);
                 break;
             }
             
@@ -84,11 +84,6 @@ void* atender_cliente(void* args) {
 
             case HANDSHAKE_STORAGE:{
                 handle_handshake_storage(socket_cliente, logger);
-                break;
-            }
-
-            case OP_PEDIR_PAGINA:{
-                handle_pagina_bloque(socket_cliente, logger);
                 break;
             }
 

@@ -36,14 +36,12 @@ void* planificador(void* args) {
             sem_wait(&sem_worker_libre);
             intentar_despachar(logger); // tu FIFO actual
         } else if (strcmp(algoritmo, "PRIORIDADES") == 0) {
-            // Un “tick” cada vez que cambia algo (llega query, fin, desalojada, aging)
+            // Un "tick" cada vez que cambia algo (llega query, fin, desalojada, aging)
             sem_wait(&sem_query_ready);
             intentar_despachar_prioridades(logger);
-        
+        }
     }
-    
-}
-        return NULL;
+    return NULL;
 }
 
 

@@ -366,7 +366,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         if (contenido[0] == '\0') { free(linea_trabajo); return -1; }
 
         // TODO: MMU + escritura (y retardo por cada página tocada)
-        //memoria_write(nombre_archivo, nombre_tag, base_direccion, contenido, query_id);
+        memoria_write(nombre_archivo, nombre_tag, base_direccion, contenido, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         free(linea_trabajo);
@@ -424,10 +424,10 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         int tamanio_lectura = atoi(inicio_tam);
 
         // TODO: MMU + lectura (y retardo por cada página tocada)
-        //char* buffer_leido = NULL;
-        //memoria_read(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, query_id, &buffer_leido);
+        char* buffer_leido = NULL;
+        memoria_read(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, query_id, &buffer_leido);
         // enviar buffer_leido al Master si corresponde
-        //free(buffer_leido);
+        free(buffer_leido);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin3;
@@ -674,7 +674,6 @@ void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
     }
     log_info(logger, "## %d - Commit de File:Tag %s:%s OK", query_id, nombre_archivo, nombre_tag);
 }
-
 
 // --- helper: flush de una lista (un solo File:Tag) ---
 void flush_lista_paginas(t_list* lista, int qid) {

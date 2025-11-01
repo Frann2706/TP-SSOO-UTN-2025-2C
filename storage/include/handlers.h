@@ -15,8 +15,8 @@ void handle_tag(int socket_cliente, t_log* logger);
 // Handler para operación COMMIT
 void handle_commit(int socket_cliente, t_log* logger);
 
-// Handler para operación READ_BLOCK
-void handle_read_block(int socket_cliente, t_log* logger);
+// Handler para operación READ_BLOCK (Osea, cuando nos piden la pagina o bloque)
+void handle_pagina_bloque(int socket_cliente, t_log* logger);
 
 // Handler para operación WRITE_BLOCK
 void handle_write_block(int socket_cliente, t_log* logger);
@@ -27,7 +27,5 @@ void handle_delete(int socket_cliente, t_log* logger);
 // Handler para operación HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger);
 
-// Handler para cuando nos piden pagina/bloque
-void handle_pagina_bloque(int socket_cliente, t_log* logger);
 
 #endif // HANDLERS_H
