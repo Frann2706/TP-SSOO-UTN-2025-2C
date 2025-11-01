@@ -763,3 +763,8 @@ void handle_handshake_storage(int socket_cliente, t_log* logger) {
 
     eliminar_paquete(paquete);
 }
+
+
+void handle_pagina_bloque(int socket_cliente, t_log* logger){
+    
+}

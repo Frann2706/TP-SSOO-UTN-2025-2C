@@ -163,7 +163,6 @@ void liberar_memoria(void) {
 
 //Busca una pagina en memoria y si no esta la pide en storage
 // En caso de no haber lugar ejecuta reemplzar pagina
-
 t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
 
     int marco_destino = -1;
@@ -173,12 +172,12 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     t_pagina* pagina = buscar_pagina(file, tag, nro_pagina);
     pthread_mutex_unlock(&mutex_tablas_paginas);
 
+    // Página ya está en memoria
     if (pagina && pagina->presente) {
-        // Página ya está en memoria
         return pagina;
     }
 
-    // Crear paquete READ página
+    // Crear paquete PEDIR PAGINA/BLOQUE
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_PEDIR_PAGINA; // definir en op_code.h
     crear_buffer(paquete);
@@ -194,7 +193,6 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     int size;
     void* datos = recibir_buffer(&size, socket_storage);
     if (!datos || size <= 0) {
-        close(socket_storage);
         return NULL;
     }
 
@@ -205,12 +203,8 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
         pthread_mutex_unlock(&mutex_tablas_paginas);
     }
 
-    
-
-    pthread_mutex_lock(&mutex_marcos);
-    
+    pthread_mutex_lock(&mutex_marcos);    
     marco_destino = obtener_marco_libre();
-    
     if (marco_destino == -1) {
         // Es necesario reemplazar
         int marco_victima = reemplazar_pagina(); // Devuelve la victima (numero marco)
@@ -236,24 +230,18 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
 
         pthread_mutex_lock(&mutex_marcos); 
         victima->modificada = false; // Ya se escribió, limpia el bit
-    }
 
-    if (victima) {
+    } if (victima) {
         // Limpieza de metadata de la víctima
         marcar_marco(marco_destino, false); 
         victima->marco = -1; 
     }
 
-
-
-
-
-
     // Copiar datos en memoria 
     void* dir = direccion_marco(marco_destino);
     pthread_mutex_lock(&mutex_memoria_interna);
     memcpy(dir, datos, size);
-    usleep(retardo_memoria * 1000);
+    //usleep(retardo_memoria * 1000);
     pthread_mutex_unlock(&mutex_memoria_interna);
 
     // Actualizar página
@@ -274,10 +262,9 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
 
 
 // LEctura completa y enviar resultados 
-
 void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = OP_READ; 
+    paquete->codigo_operacion = OP_WORKER_LECTURA; 
     crear_buffer(paquete);
 
     int bytes_leidos = 0;
@@ -309,7 +296,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         // Agregar los datos al paquete
         pthread_mutex_lock(&mutex_memoria_interna);
         agregar_a_paquete(paquete, (char*)dir_marco + offset, bytes_a_leer);
-        usleep(retardo_memoria * 1000);
+        ////usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Actualizar métricas y bits
@@ -318,20 +305,15 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         pagina->ultima_ref = obtener_timestamp_ms();
         pthread_mutex_unlock(&mutex_marcos);
         bytes_leidos += bytes_a_leer;
+
     }
 
     // Enviar paquete  a Master
-    if (enviar_paquete(paquete, socket_master) < 0) {
-        log_error(logger, "Error enviando READ al Master");
-    } else {
-        log_info(logger, "READ enviado correctamente: %d bytes", tamanio);
-    }
-
+    enviar_paquete(paquete, socket_master);
     eliminar_paquete(paquete);
 }
 
-// Esxcritura en memoria //
-
+// Escritura en memoria //
 void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger) {
     int bytes_escritos = 0;
 
@@ -355,7 +337,7 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
         pthread_mutex_lock(&mutex_memoria_interna);
 
         memcpy(destino, (char*)buffer + bytes_escritos, bytes_a_escribir);
-        usleep(retardo_memoria * 1000);
+        //usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Marcar como modificada
@@ -377,7 +359,6 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
 
 
 // POR IMPLEMENTAR // 
-
 int reemplazar_pagina(void) {
     if (strcmp(ALGORITMO_REEMPLAZO, "LRU") == 0) {
         return reemplazo_LRU();

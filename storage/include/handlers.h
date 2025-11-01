@@ -27,4 +27,7 @@ void handle_delete(int socket_cliente, t_log* logger);
 // Handler para operación HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger);
 
+// Handler para cuando nos piden pagina/bloque
+void handle_pagina_bloque(int socket_cliente, t_log* logger);
+
 #endif // HANDLERS_H

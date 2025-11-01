@@ -86,11 +86,18 @@ void* atender_cliente(void* args) {
                 handle_handshake_storage(socket_cliente, logger);
                 break;
             }
+
+            case OP_PEDIR_PAGINA:{
+                handle_pagina_bloque(socket_cliente, logger);
+                break;
+            }
+
             case -1:{
                 quitar_worker_por_socket(socket_cliente);
                 liberar_conexion(socket_cliente);
                 break;
             }
+            
             default:{
                 log_warning(logger, "Código no manejado: %d", cod_op);
                 break;
