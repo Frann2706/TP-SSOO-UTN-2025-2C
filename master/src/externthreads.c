@@ -48,6 +48,7 @@ void registrar_worker(int sock, char* ident, t_log* logger) {
     w->sock = sock;
     w->id = strdup(ident ? ident : "worker");
     w->current_qid = -1;
+    w->siendo_desalojado = false;
     list_add(g_workers, w);
     sem_post(&sem_worker_libre);
     if (logger) {

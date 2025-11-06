@@ -7,6 +7,7 @@ typedef struct {
     int   sock;
     char* id;      // recibido en HANDSHAKE_MASTER
     int current_qid;  // id del query actual, si esta desocupado -1
+    bool  siendo_desalojado;
 } t_worker;
 
 typedef struct {

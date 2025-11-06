@@ -172,7 +172,7 @@ void intentar_despachar_prioridades(t_log* logger) {
 
         for (int i = 0; i < list_size(g_workers); ++i) {
         t_worker* w = list_get(g_workers, i);
-        if (!w || w->current_qid == -1) continue; // solo workers en ejecución
+        if (!w || w->current_qid == -1 || w->siendo_desalojado) continue; // solo workers en ejecución
 
                 // --- Búsqueda Eficiente usando el diccionario de ejecución ---
             char keybuf[32]; 
@@ -190,12 +190,15 @@ void intentar_despachar_prioridades(t_log* logger) {
         victima = w;
         }
         }
-            pthread_mutex_unlock(&mutex_qc_inbox); 
+        pthread_mutex_unlock(&mutex_qc_inbox); 
         pthread_mutex_unlock(&mutex_workers);
 
 
             /* 3) Si encontramos una víctima y la mejor de READY es mejor... desalojamos */
         if (victima && mejor->prioridad < peor_prio) {
+        pthread_mutex_lock(&mutex_workers);
+        victima->siendo_desalojado = true;
+        pthread_mutex_unlock(&mutex_workers);    
         log_info(logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: PRIORIDAD",
         victima->current_qid, peor_prio, victima->id);
         solicitar_desalojo(victima->sock);

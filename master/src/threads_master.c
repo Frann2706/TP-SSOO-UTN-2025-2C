@@ -228,9 +228,57 @@ void* atender_cliente(void* arg) {
 
             
             // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
+           
             case OP_WORKER_LECTURA: {
+                // Asumo que el Worker te envía: [ query_id(int), payload(buffer) ]
+                t_list* items = recibir_paquete(sock);
+                if (!items || list_size(items) < 2) {
+                    if (items) list_destroy_and_destroy_elements(items, free);
+                    log_error(logger, "OP_WORKER_LECTURA inválido (worker sock=%d)", sock);
+                    break;
+                }
+
+                int* pqid = list_get(items, 0);
+                // Asumo que el payload es el segundo item
+                t_buffer* payload = list_get(items, 1); 
+                int qid = pqid ? *pqid : -1;
+
+                // 1. Buscar el QC que corresponde a esa Query ID
+                t_qc_query* q = buscar_qc_por_id(qid);
                 
-            } 
+                // 2. Chequear que el QC siga conectado
+                if (!q || q->qc_sock <= 0) {
+                    log_warning(logger, "Lectura de QID %d (Worker %d) pero QC no está o desconectado.", qid, sock);
+                    list_destroy_and_destroy_elements(items, free);
+                    break;
+                }
+
+                // 3. Crear un nuevo paquete para REENVIAR el payload al QC
+                //    
+                t_paquete *p = malloc(sizeof *p);
+                p->codigo_operacion = OP_QC_RECIBE_LECTURA; 
+                p->buffer = malloc(sizeof *p->buffer);
+                
+                // Copiamos el payload tal cual lo mandó el worker
+                p->buffer->size = payload->size;
+                p->buffer->stream = malloc(payload->size);
+                memcpy(p->buffer->stream, payload->stream, payload->size);
+
+                int total = p->buffer->size + 2*sizeof(int);
+                void *ser = serializar_paquete(p, total);
+                
+                // 4. Enviar al socket del Query Control
+                send(q->qc_sock, ser, total, 0); 
+
+                free(ser);
+                eliminar_paquete(p);
+                
+                // 5. Loguear (según enunciado )
+                log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control", qid, sock);
+
+                list_destroy_and_destroy_elements(items, free);
+                break;
+            }
             
             
             // ACA MARCAMOS EL WORKER LIBRE Y LIBERAMOS LA QUERY
@@ -328,6 +376,86 @@ void* atender_cliente(void* arg) {
                     }
                 }
 
+                list_destroy_and_destroy_elements(items, free);
+                break;
+            }
+
+            case DESALOJO_RESPUESTA_OK: { 
+                //Worker te envía: [ qid(int), pc(int) ]
+                t_list* items = recibir_paquete(sock);
+                
+                // --- ¡ESTO ES LO QUE FALTABA! ---
+                if (!items || list_size(items) < 2) {
+                    if (items) list_destroy_and_destroy_elements(items, free);
+                    log_error(logger, "DESALOJO_RESPUESTA_OK inválido (worker sock=%d)", sock);
+                    
+                    // AUNQUE FALLE, hay que liberar el worker para no bloquearlo
+                    pthread_mutex_lock(&mutex_workers);
+                    for (int i = 0; i < list_size(g_workers); ++i) {
+                        t_worker* w = list_get(g_workers, i);
+                        if (w && w->sock == sock) { 
+                            w->current_qid = -1; 
+                            w->siendo_desalojado = false; 
+                            break; 
+                        }
+                    }
+                    pthread_mutex_unlock(&mutex_workers);
+                    sem_post(&sem_worker_libre); // Avisamos que *un* worker se liberó
+                    sem_post(&sem_query_ready);  // Tick por si acaso
+                    break;
+                }
+
+                int* pqid = list_get(items, 0);
+                int* ppc  = list_get(items, 1);
+                
+                
+                int qid = pqid ? *pqid : -1;
+                int pc  = ppc  ? *ppc  : 0;
+                
+
+
+                // 1. Buscar la query por qid (esto ahora compila)
+                t_qc_query* q = buscar_qc_por_id(qid);
+                
+                // 2. Actualizar PC (esto ahora compila)
+                if (q) {
+                    q->pc = pc; 
+                } else {
+                    log_warning(logger, "DESALOJO_RESPUESTA_OK: qid=%d no encontrado; no se reencola", qid);
+                }
+
+                // 3. Sacar de g_exec_by_worker
+                pthread_mutex_lock(&mutex_qc_inbox);
+                if (g_exec_by_worker) {
+                    char kb[32]; snprintf(kb, sizeof kb, "%d", sock);
+                    dictionary_remove(g_exec_by_worker, kb); // no libera q
+                }
+                pthread_mutex_unlock(&mutex_qc_inbox);
+
+                // 4. Re-encolar la query en READY (solo si la encontramos)
+                if (q) {
+                    pthread_mutex_lock(&mutex_ready);
+                    list_add(g_ready, q); // La query desalojada vuelve a READY
+                    pthread_mutex_unlock(&mutex_ready);
+                }
+                
+                // 5. Marcar el Worker como libre (¡Y RESETEAR EL FLAG!)
+                pthread_mutex_lock(&mutex_workers);
+                for (int i = 0; i < list_size(g_workers); ++i) {
+                    t_worker* w = list_get(g_workers, i);
+                    if (w && w->sock == sock) { 
+                        w->current_qid = -1; 
+                        w->siendo_desalojado = false; // <--- ¡CLAVE!
+                        break; 
+                    }
+                }
+                pthread_mutex_unlock(&mutex_workers);
+                
+                // 6. Avisar al planificador
+                sem_post(&sem_worker_libre); // Hay un worker libre
+                sem_post(&sem_query_ready);  // Hay una query (la desalojada) en READY
+                
+                // 7. Liberar el paquete recibido
                 list_destroy_and_destroy_elements(items, free);
                 break;
             }

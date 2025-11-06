@@ -21,6 +21,10 @@ typedef enum {
     LECTURA_QUERY, // Lectura recibida de Master, ni idea que datos tiene
     FIN_QUERY, // FIN Query
     FIN_ERROR,
+
+    // MASTER -> QUERY_CONTROL
+
+    OP_QC_RECIBE_LECTURA,
     
 
     // WORKER -> MASTER
