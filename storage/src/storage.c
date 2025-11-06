@@ -34,6 +34,7 @@ t_storage_fs* fs = NULL;
 extern pthread_mutex_t mutex_bitmap;
 extern pthread_mutex_t mutex_hash_index;
 extern pthread_mutex_t mutex_metadata;
+extern pthread_mutex_t* mutexes_bloques_fisicos;
 
 #define BLOCKS_INDEX_FILENAME "/fs/blocks_hash_index.config"
 #define BITMAP_FILENAME "/fs/bitmap.bin"
@@ -55,6 +56,26 @@ int setear_o_usar_fs() {
         log_error(logger, "FS inválido: fs_size=%d, block_size=%d", fs_size, block_size);
         return -2;
     }
+
+    // inicializo los mutex por bloque
+
+    mutexes_bloques_fisicos = malloc(sizeof(pthread_mutex_t) * cant_bloques);
+    if (!mutexes_bloques_fisicos) {
+        log_error(logger, "Error: No se pudo alocar memoria para los mutexes de bloques físicos.");
+        // ... Liberar otros recursos y salir
+        return -98;
+    }
+
+    for (int i = 0; i < cant_bloques; i++) {
+        if (pthread_mutex_init(&mutexes_bloques_fisicos[i], NULL) != 0) {
+            log_error(logger, "Error: No se pudo inicializar el mutex para el bloque físico %d.", i);
+            // ... Liberar otros recursos y salir
+            return -98; 
+        }
+    }
+    log_info(logger, "Sincronizacion: %d Mutexes de Bloques Fisicos inicializados.", cant_bloques);
+
+
 
     // Inicialización del struct si es la primera vez
     if (fs == NULL) {
@@ -539,13 +560,16 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
 
 // Escribir datos en un bloque físico de un File:Tag
 void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size) {
-    pthread_mutex_lock(&mutex_bitmap);
-    pthread_mutex_lock(&mutex_metadata);
+    
     int bloque_idx = base_direccion / block_size;
     int offset = base_direccion % block_size;
-    int block_nro = meta->block_numbers[bloque_idx];
+    
+    // Asumimos que la metadata ya fue cargada y es consistente (por ahora, esto se corrige con CoW)
+    int block_nro = meta->block_numbers[bloque_idx]; 
     char block_path[256];
-    snprintf(block_path, sizeof(block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, block_nro);
+    snprintf(block_path, sizeof(block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, block_nro);
+
+    pthread_mutex_lock(&mutexes_bloques_fisicos[block_nro]); // bloquea el acceso al archivo .dat
 
     FILE* f = fopen(block_path, "r+b");
     if (f) {
@@ -553,8 +577,9 @@ void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio
         fwrite(buffer, 1, tamanio_escritura, f);
         fclose(f);
     }
-    pthread_mutex_unlock(&mutex_metadata);
-    pthread_mutex_unlock(&mutex_bitmap);
+
+    pthread_mutex_unlock(&mutexes_bloques_fisicos[block_nro]); // libera acceso
+    
 }
 
 // Libera todos los bloques físicos usados por un File:Tag en el bitmap

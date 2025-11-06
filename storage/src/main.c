@@ -24,6 +24,8 @@ int retardo_aceso_bloque = 0;
 pthread_mutex_t mutex_bitmap = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_hash_index = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_metadata = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t* mutexes_bloques_fisicos = NULL;
+
 
 t_dictionary* diccionario_workers = NULL;
 pthread_mutex_t mutex_workers = PTHREAD_MUTEX_INITIALIZER;

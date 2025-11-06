@@ -32,7 +32,8 @@ extern t_storage_fs* fs;
 
 extern pthread_mutex_t mutex_bitmap;
 extern pthread_mutex_t mutex_hash_index;
-extern pthread_mutex_t mutex_metadata; 
+extern pthread_mutex_t mutex_metadata;
+extern pthread_mutex_t* mutexes_bloques_fisicos;
 
 
 // CREATE
@@ -479,6 +480,10 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     int nro_bloque_fisico = meta->block_numbers[nro_bloque_logico];
     t_file_tag_metadata_destroy(meta);
 
+
+    pthread_mutex_lock(&mutexes_bloques_fisicos[nro_bloque_fisico]); // bloqueo el acceso al archivo .dat
+
+
     char path_bloque_fisico[512];
     snprintf(path_bloque_fisico, sizeof(path_bloque_fisico), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico);
 
@@ -496,6 +501,8 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     char* buffer_bloque = malloc(block_size);
     size_t bytes_leidos = fread(buffer_bloque, 1, block_size, fp); // Leer 1 byte, block_size veces
     fclose(fp);
+
+    pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_bloque_fisico]); // desbloqueo el acceso
 
     if (bytes_leidos != (size_t)block_size) { // fread devuelve size_t
         log_error(logger, "[Storage] - Error READ_BLOCK: Lectura incompleta (fread) del bloque físico %d (leídos %zu, esperados %d)", nro_bloque_fisico, bytes_leidos, block_size);
