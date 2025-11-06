@@ -73,7 +73,7 @@ void destruir_pagina(void* elem);
 // Por revisar //
 
 t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina);
-void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger);
+void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger, int query_id);
 void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger);
 
 int reemplazar_pagina(void);

@@ -262,7 +262,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
 
 
 // LEctura completa y enviar resultados 
-void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger) {
+void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger, int query_id) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_WORKER_LECTURA; 
     crear_buffer(paquete);
@@ -295,6 +295,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
 
         // Agregar los datos al paquete
         pthread_mutex_lock(&mutex_memoria_interna);
+        cargar_int_buffer(paquete->buffer, query_id);
         agregar_a_paquete(paquete, (char*)dir_marco + offset, bytes_a_leer);
         ////usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);

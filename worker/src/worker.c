@@ -623,7 +623,7 @@ void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, c
 void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido){
     (void)buffer_leido; // no lo usamos en la variante que responde al Master
     if (tamanio_lectura <= 0) return;
-    leer_bytes_y_enviar(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, socket_master, logger);
+    leer_bytes_y_enviar(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, socket_master, logger, query_id);
 }
 
 //Tag terminado
