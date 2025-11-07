@@ -73,7 +73,7 @@ void* atender_cliente(void* args) {
             }
             
             case OP_WRITE_BLOCK:{
-                //handle_write_block(socket_cliente, logger);
+                handle_write_block(socket_cliente, logger);
                 break;
             }
             
