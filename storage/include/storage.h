@@ -32,7 +32,7 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
 
 void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, int block_size);
 
-void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size);
+int write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size);
 
 void liberar_bloques_file_tag(t_file_tag_metadata* meta, t_bitarray* bitmap);
 

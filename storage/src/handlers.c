@@ -531,42 +531,74 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
 }
 
 
-/*
-// WRITE_BLOCK
 void handle_write_block(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000);
+    usleep(retardo_operacion * 1000); 
 
-
-    char file[MAX_FILE_NAME] = {0}, tag[MAX_TAG_NAME] = {0};
-    int base_direccion = 0, tamanio_escritura = 0;
-    recv(socket_cliente, file, sizeof(file), 0);
-    recv(socket_cliente, tag, sizeof(tag), 0);
-    recv(socket_cliente, &base_direccion, sizeof(int), 0);
-    recv(socket_cliente, &tamanio_escritura, sizeof(int), 0);
-    char* buffer = malloc(tamanio_escritura);
-    recv(socket_cliente, buffer, tamanio_escritura, 0);
-
-    log_info(logger, "WRITE_BLOCK %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_escritura);
-
-    //usleep(retardo_aceso_bloque * 1000);
-
-    int resultado_escritura = write_block_file_tag(file, tag, base_direccion, tamanio_escritura, buffer, NULL, block_size);
-
-    if (resultado_escritura == 0) {
-        int num_bloque = base_direccion / block_size;
-        log_info(logger, "## - Bloque Lógico Escrito %s:%s - Número de Bloque: %d", file, tag, num_bloque);
-        int resultado_ok = 1;
-        send(socket_cliente, &resultado_ok, sizeof(int), 0);
-    } else {
-        log_error(logger, "WRITE_BLOCK: Error escribiendo bloque %s:%s base=%d size=%d", file, tag, base_direccion, tamanio_escritura);
-        int err = -1;
-        send(socket_cliente, &err, sizeof(int), 0);
+    t_list* valores = recibir_paquete(socket_cliente);
+    if (!valores || list_size(valores) != 4) {
+        // Manejo de error de protocolo
+        send(socket_cliente, &(int){WTF_ERROR}, sizeof(int), 0); 
+        return;
     }
 
-    free(buffer);
+    char* nombre_archivo = (char*) list_get(valores, 0);
+    char* nombre_tag = (char*) list_get(valores, 1);
+    int nro_bloque_logico = *((int*) list_get(valores, 2));
+    char* contenido = (char*) list_get(valores, 3);
+    int query_id = 0; 
+
+    char* path_meta = path_metadata(nombre_archivo, nombre_tag);
+    int resultado = WTF_ERROR; 
+
+    // 1. VALIDACIÓN DE EXISTENCIA Y LÍMITE
+    if (access(path_meta, F_OK) == -1) {
+        log_error(logger, "Error: File / Tag inexistente: %s:%s", nombre_archivo, nombre_tag);
+        resultado = WTF_ERROR; 
+        goto fin_handler;
+    }
+
+    t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
+    t_file_tag_metadata_load(path_meta, meta);
+
+    if (meta->state == COMMITED) {
+        log_error(logger, "Error: Escritura no permitida. %s:%s está COMMITED.", nombre_archivo, nombre_tag);
+        t_file_tag_metadata_destroy(meta);
+        resultado = WTF_ERROR; // ESCRITURA_NO_PERMITIDA
+        goto fin_handler;
+    }
+    if (nro_bloque_logico < 0 || nro_bloque_logico >= (int)meta->block_count) {
+        log_error(logger, "Error: Escritura fuera de limite. Bloque %d no asignado.", nro_bloque_logico);
+        t_file_tag_metadata_destroy(meta);
+        resultado = WTF_ERROR; // FUERA_DE_LIMITE
+        goto fin_handler;
+    }
+
+    // LLAMAR FUNCION COPY-ON-WRITE
+
+    int res_cow = write_block_file_tag(nombre_archivo, nombre_tag, nro_bloque_logico, block_size, contenido, meta, query_id);
     
+    // PERSISTIR METADATA después del CoW (si el CoW cambió el block_numbers)
+    if (res_cow == 0) {
+        t_file_tag_metadata_save(path_meta, meta); // Persiste los cambios de puntero del CoW
+        resultado = LISTO_OK;
+    } else {
+        
+        resultado = WTF_ERROR; 
+    }
+    
+    t_file_tag_metadata_destroy(meta);
+
+fin_handler:
+    send(socket_cliente, &resultado, sizeof(int), 0);
+    free(path_meta);
+    list_destroy_and_destroy_elements(valores, free);
 }
-*/
+
+
+
+
+
+
 
 // DELETE
 void handle_delete(int socket_cliente, t_log* logger) {

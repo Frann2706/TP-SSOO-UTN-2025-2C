@@ -559,27 +559,84 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
 }
 
 // Escribir datos en un bloque físico de un File:Tag
-void write_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int block_size) {
+int write_block_file_tag(char* file, char* tag, int bloque_idx, int tamanio_escritura, char* buffer, t_file_tag_metadata* meta, int query_id) {
     
-    int bloque_idx = base_direccion / block_size;
-    int offset = base_direccion % block_size;
+    // Obtener la ubicación actual
+    int nro_bloque_fisico_actual = meta->block_numbers[bloque_idx];
+
+    char path_fisico_actual[512];
+    snprintf(path_fisico_actual, sizeof(path_fisico_actual), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico_actual);
+
+    // Variables para Copy on Write
+    int nro_bloque_a_escribir = nro_bloque_fisico_actual;
+    int resultado = 0; // 0 = Éxito
+
+    // LÓGICA DE COPY-ON-WRITE Y BLOQUEO DE METADATOS
+    pthread_mutex_lock(&mutex_bitmap); 
+    pthread_mutex_lock(&mutex_metadata); 
     
-    // Asumimos que la metadata ya fue cargada y es consistente (por ahora, esto se corrige con CoW)
-    int block_nro = meta->block_numbers[bloque_idx]; 
-    char block_path[256];
-    snprintf(block_path, sizeof(block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, block_nro);
+    long links = obtener_link_count(path_fisico_actual);
 
-    pthread_mutex_lock(&mutexes_bloques_fisicos[block_nro]); // bloquea el acceso al archivo .dat
+    if (links > 1) {
+        // COPIAR AL ESCRIBIR (CoW) 
+        int nro_bloque_nuevo = reservar_bloque_fisico(fs); 
 
-    FILE* f = fopen(block_path, "r+b");
+        if (nro_bloque_nuevo == -1) {
+            log_error(logger, "## %d - WRITE_BLOCK: Espacio Insuficiente (CoW)", query_id);
+            resultado = -4; 
+            goto cleanup_locks;
+        }
+        nro_bloque_a_escribir = nro_bloque_nuevo;
+
+        //ACTUALIZAR HARD LINK Y METADATA
+        char* path_fisico_nuevo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_nuevo);
+        char path_logico_actual[512];
+        snprintf(path_logico_actual, sizeof(path_logico_actual), "%s/files/%s/%s/logical_blocks/%06d.dat", punto_montaje, file, tag, bloque_idx);
+
+        //Mover el puntero del bloque lógico
+        unlink(path_logico_actual); 
+        link(path_fisico_nuevo, path_logico_actual); 
+
+        meta->block_numbers[bloque_idx] = nro_bloque_nuevo; 
+        
+        log_info(logger, "## %d - WRITE_BLOCK (CoW): Bloque Logico %d reasignado a Fisico %d.", query_id, bloque_idx, nro_bloque_nuevo);
+        free(path_fisico_nuevo);
+    } 
+    
+    // BLOQUEAR ACCESO AL BLOQUE FÍSICO FINAL
+    pthread_mutex_lock(&mutexes_bloques_fisicos[nro_bloque_a_escribir]);
+
+    pthread_mutex_unlock(&mutex_metadata);
+    pthread_mutex_unlock(&mutex_bitmap); 
+
+    char path_escritura[512];
+    snprintf(path_escritura, sizeof(path_escritura), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_a_escribir);
+    
+    usleep(retardo_aceso_bloque * 1000); 
+    
+    FILE* f = fopen(path_escritura, "r+b"); 
     if (f) {
-        fseek(f, offset, SEEK_SET);
-        fwrite(buffer, 1, tamanio_escritura, f);
+        // Escribimos el bloque completo
+        fseek(f, 0, SEEK_SET); 
+        if (fwrite(buffer, 1, block_size, f) != (size_t)block_size) {
+            log_error(logger, "## %d - WRITE_BLOCK: Escritura incompleta en bloque fisico %d", query_id, nro_bloque_a_escribir);
+            resultado = -5;
+        }
         fclose(f);
+        log_info(logger, "## %d - Bloque Lógico Escrito %s:%s - Bloque Físico: %d", query_id, file, tag, nro_bloque_a_escribir);
+    } else {
+        log_error(logger, "## %d - WRITE_BLOCK: No se pudo abrir bloque físico %d para escritura", query_id, nro_bloque_a_escribir);
+        resultado = -5;
     }
-
-    pthread_mutex_unlock(&mutexes_bloques_fisicos[block_nro]); // libera acceso
     
+    // Liberar Mutex de Bloque Físico
+    pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_bloque_a_escribir]); 
+    return resultado;
+
+cleanup_locks: // Usado si falla la reserva de bloque
+    pthread_mutex_unlock(&mutex_metadata);
+    pthread_mutex_unlock(&mutex_bitmap);
+    return resultado;
 }
 
 // Libera todos los bloques físicos usados por un File:Tag en el bitmap
