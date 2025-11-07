@@ -88,7 +88,7 @@ void* atender_cliente(void* arg) {
 
                         if (worker_sock_de_q != -1) {
                             // Marcá el QC como “muerto” para no intentar enviarle nada después
-                            q->qc_sock = -1;
+                            //q->qc_sock = -1;
 
                             // Enviamos desalojo por cancelación
                             int opcode = DESALOJO_EXIT;
