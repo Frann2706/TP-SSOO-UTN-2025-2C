@@ -519,24 +519,41 @@ void desasignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, t_
 
 // Copiar los bloques físicos de un File:Tag a otro (TAG/clonado)
 void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, int block_size) {
-    for (uint32_t i = 0; i < meta_src->block_count; ++i) {
+    for (int i = 0; i < meta_src->block_count; ++i) {
+        int nro_fisico_origen = meta_src->block_numbers[i];
+        int nro_fisico_destino = meta_dst->block_numbers[i]; // si se clonan, deberia ser nro_fisico_origen, pero tu logica de tag clona bloques, no punteros.
+
         char src_block_path[256], dst_block_path[256];
-        snprintf(src_block_path, sizeof(src_block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, meta_src->block_numbers[i]);
-        snprintf(dst_block_path, sizeof(dst_block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, meta_dst->block_numbers[i]);
+        snprintf(src_block_path, sizeof(src_block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_fisico_origen);
+        snprintf(dst_block_path, sizeof(dst_block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_fisico_destino);
+
+        // --- bloquear origen (lectura) y destino (escritura) ---
+        pthread_mutex_lock(&mutexes_bloques_fisicos[nro_fisico_origen]);
+        pthread_mutex_lock(&mutexes_bloques_fisicos[nro_fisico_destino]);
 
         FILE* src = fopen(src_block_path, "rb");
-        FILE* dst = fopen(dst_block_path, "wb");
+        FILE* dst = fopen(dst_block_path, "wb"); // 'wb' trunca y escribe, asegurando la copia
+
         if (src && dst) {
             char* buffer = malloc(block_size);
-            fread(buffer, 1, block_size, src);
-            fwrite(buffer, 1, block_size, dst);
-            free(buffer);
+            if (buffer) {
+                // leer del origen y escribir al destino
+                size_t read_bytes = fread(buffer, 1, block_size, src);
+                if (read_bytes == (size_t)block_size) {
+                    fwrite(buffer, 1, block_size, dst);
+                }
+                free(buffer);
+            }
             fclose(src);
             fclose(dst);
         } else {
             if (src) fclose(src);
             if (dst) fclose(dst);
         }
+
+        // --- desbloquear origen y destino ---
+        pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_fisico_destino]);
+        pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_fisico_origen]);
     }
 }
 
