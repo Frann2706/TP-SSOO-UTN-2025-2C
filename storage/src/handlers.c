@@ -369,40 +369,54 @@ void handle_commit(int socket_cliente, t_log* logger) {
     char* nombre_tag     = (char*) list_get(valores, 1);
     int query_id         = *((int*)list_get(valores, 2));
 
-    log_info(logger, "## %d - COMMIT %s:%s", query_id, nombre_archivo, nombre_tag);
-
     char* path_meta = path_metadata(nombre_archivo, nombre_tag);
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
+    
+    // Bloqueamos la metadata para toda la operacion de commit/deduplicacion
+    pthread_mutex_lock(&mutex_metadata); 
     t_file_tag_metadata_load(path_meta, meta);
 
     if (meta->state == COMMITED) {
-        log_info(logger, "## %d - COMMIT: %s:%s ya estaba en estado COMMITED.", query_id, nombre_archivo, nombre_tag);
+        log_info(logger, "## %d - commit: %s:%s ya estaba en estado commited.", query_id, nombre_archivo, nombre_tag);
     } else {
-        // --- LOGICA DE DEDUPLICACION ---
+        // --- logica de deduplicacion ---
         for (uint32_t i = 0; i < meta->block_count; i++) {
             int nro_bloque_actual = meta->block_numbers[i];
+            
+            // 1. bloquear acceso al bloque fisico para hashear
+            pthread_mutex_lock(&mutexes_bloques_fisicos[nro_bloque_actual]);
             char* hash_actual = calcular_hash_bloque(nro_bloque_actual, logger);
+            pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_bloque_actual]); // desbloquear despues de leer
+
             if (!hash_actual) continue; 
 
+            // 2. buscar hash (esta funcion ya usa mutex_hash_index)
             int nro_bloque_existente = buscar_nro_bloque_por_hash(hash_actual, logger);
 
             if (nro_bloque_existente != -1 && nro_bloque_existente != nro_bloque_actual) {
-                // ¡DEDUPLICACIÓN!
-                log_info(logger, "## %d - Deduplicacion de Bloque: %s:%s Bloque Logico %u se reasigna de %d a %d",
+                // ¡deduplicacion!
+                log_info(logger, "## %d - deduplicacion de bloque: %s:%s bloque logico %u se reasigna de %d a %d",
                          query_id, nombre_archivo, nombre_tag, i, nro_bloque_actual, nro_bloque_existente);
 
-                char* path_logico       = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat", punto_montaje, nombre_archivo, nombre_tag, i);
+                char* path_logico = string_from_format("%s/files/%s/%s/logical_blocks/%06u.dat", punto_montaje, nombre_archivo, nombre_tag, i);
                 char* path_fisico_nuevo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_existente);
                 char* path_fisico_viejo = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_actual);
 
+                // 3. transaccion de hard link y metadata (protegido por mutex_metadata externo)
                 unlink(path_logico);
                 link(path_fisico_nuevo, path_logico);
                 
-                meta->block_numbers[i] = nro_bloque_existente;
+                meta->block_numbers[i] = nro_bloque_existente; // actualizacion de puntero
 
+                // 4. liberar viejo bloque fisico y hash
                 if (obtener_link_count(path_fisico_viejo) <= 1) {
-                    liberar_bloque_fisico(fs, nro_bloque_actual);
-                    log_info(logger, "## %d - Bloque Fisico Liberado: %d (por deduplicacion)", query_id, nro_bloque_actual);
+                    liberar_bloque_fisico(fs, nro_bloque_actual); // usa mutex_bitmap
+                    log_info(logger, "## %d - bloque fisico liberado: %d (por deduplicacion)", query_id, nro_bloque_actual);
+                    
+                    // remover del indice de hashes
+                    pthread_mutex_lock(&mutex_hash_index); 
+                    blocks_hash_index_remove_entry_for_block(punto_montaje, nro_bloque_actual, logger); 
+                    pthread_mutex_unlock(&mutex_hash_index); 
                 }
 
                 free(path_logico);
@@ -410,17 +424,20 @@ void handle_commit(int socket_cliente, t_log* logger) {
                 free(path_fisico_viejo);
 
             } else if (nro_bloque_existente == -1) {
-                agregar_hash_a_indice(hash_actual, nro_bloque_actual, logger);
+                agregar_hash_a_indice(hash_actual, nro_bloque_actual, logger); // usa mutex_hash_index
             }
             free(hash_actual);
         }
-        // --- FIN DEDUPLICACION ---
+        // --- fin deduplicacion ---
 
         meta->state = COMMITED;
+        // 5. guardar metadata (protegido por mutex_metadata externo)
         t_file_tag_metadata_save(path_meta, meta);
-        log_info(logger, "## %d - Commit de File:Tag %s:%s", query_id, nombre_archivo, nombre_tag);
+        log_info(logger, "## %d - commit de file:tag %s:%s", query_id, nombre_archivo, nombre_tag);
     }
 
+    pthread_mutex_unlock(&mutex_metadata); // liberar el lock que se tomo al inicio
+    
     t_file_tag_metadata_destroy(meta);
     free(path_meta);
     list_destroy_and_destroy_elements(valores, free);
