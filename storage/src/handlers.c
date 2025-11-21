@@ -68,7 +68,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     // 2) Path a metadata
     char* path = path_metadata(nombre_archivo, nombre_tag);
     if (!path) {
-        log_error(logger, "## %d - CREATE: sin memoria para path metadata %s:%s", query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "%d - CREATE: sin memoria para path metadata %s:%s", query_id, nombre_archivo, nombre_tag);
         int res = WTF_ERROR; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         list_destroy_and_destroy_elements(valores, free);
@@ -79,7 +79,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     FILE* fchk = fopen(path, "r");
     if (fchk) {
         fclose(fchk);
-        log_error(logger, "## %d - CREATE rechazado: ya existe %s", query_id, path);
+        log_error(logger, "%d - CREATE rechazado: ya existe %s", query_id, path);
         int res = 0; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         free(path);
@@ -90,7 +90,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     // 4) Armar metadata inicial
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
     if (!meta) {
-        log_error(logger, "## %d - CREATE: sin memoria para metadata %s:%s", query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "%d - CREATE: sin memoria para metadata %s:%s", query_id, nombre_archivo, nombre_tag);
         int res = 0; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         free(path);
@@ -106,7 +106,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     if (!cfg || !config_has_property(cfg, "TAMAÑO")
             || !config_has_property(cfg, "ESTADO")
             || !config_has_property(cfg, "BLOCKS")) {
-        log_error(logger, "## %d - CREATE: metadata inválida en %s", query_id, path);
+        log_error(logger, " %d - CREATE: metadata inválida en %s", query_id, path);
         if (cfg) config_destroy(cfg);
         t_file_tag_metadata_destroy(meta);
         free(path);
@@ -117,7 +117,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     }
     config_destroy(cfg);
 
-    log_info(logger, "## %d - CREATE OK %s:%s (metadata=%s)", query_id, nombre_archivo, nombre_tag, path);
+    log_info(logger, "##%d File Creado %s:%s", query_id, nombre_archivo, nombre_tag);
 
     t_file_tag_metadata_destroy(meta);
     free(path);
@@ -136,7 +136,7 @@ void handle_truncate(int socket_cliente, t_log* logger) {
 
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores || list_size(valores) != 4) {
-        log_error(logger, "handle_truncate: paquete inválido recibido");
+        log_error(logger, "handle_truncate: paquete invalido recibido");
         if(valores) list_destroy_and_destroy_elements(valores, free);
         send(socket_cliente, &(int){0}, sizeof(int), 0); // Enviar error
         return;
@@ -147,11 +147,27 @@ void handle_truncate(int socket_cliente, t_log* logger) {
     int nuevo_tamanio = *((int*) list_get(valores, 2));
     int query_id = *((int*) list_get(valores, 3));
 
-    log_info(logger, "## %d - TRUNCATE %s:%s a %d bytes", query_id, nombre_archivo, nombre_tag, nuevo_tamanio);
+    log_info(logger, "%d - TRUNCATE %s:%s a %d bytes", query_id, nombre_archivo, nombre_tag, nuevo_tamanio);
+
+    if (nuevo_tamanio % block_size != 0) {
+        if (nuevo_tamanio == 0) {
+            // El caso de tamaño 0 siempre es valido
+            // La consigna dice "múltiplo de bloque", y 0 es un múltiplo.
+        } else {
+            // Error : el tamaño debe ser un multiplo de block_size
+            log_error(logger, "%d - Error: TRUNCATE %s:%s a tamaño %d NO es múltiplo de BLOCK_SIZE %d", 
+                      query_id, nombre_archivo, nombre_tag, nuevo_tamanio, block_size);
+            
+            // Limpieza y respuesta de error
+            list_destroy_and_destroy_elements(valores, free);
+            send(socket_cliente, &(int){WTF_ERROR}, sizeof(int), 0); 
+            return;
+        }
+    }
 
     char* path_meta = path_metadata(nombre_archivo, nombre_tag);
     if (!path_meta) {
-        log_error(logger, "## %d - TRUNCATE: sin memoria para path", query_id);
+        log_error(logger, "%d - TRUNCATE: sin memoria para path", query_id);
         list_destroy_and_destroy_elements(valores, free);
         send(socket_cliente, &(int){0}, sizeof(int), 0);
         return;
@@ -159,7 +175,7 @@ void handle_truncate(int socket_cliente, t_log* logger) {
 
     // Verificar si el File:Tag existe
     if (access(path_meta, F_OK) == -1) {
-        log_error(logger, "## %d - Error: File / Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "%d - Error: File / Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
         send(socket_cliente, &(int){0}, sizeof(int), 0); // FILE_INEXISTENTE
@@ -171,7 +187,7 @@ void handle_truncate(int socket_cliente, t_log* logger) {
 
     // Regla de negocio: No se puede truncar un archivo confirmado
     if (meta->state == COMMITED) {
-        log_error(logger, "## %d - Error: Escritura no permitida. %s:%s está en estado COMMITED.", query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "%d - Error: Escritura no permitida. %s:%s esta en estado COMMITED.", query_id, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
@@ -341,6 +357,8 @@ void handle_tag(int socket_cliente, t_log* logger) {
     // (Tu versión copia bytes; ideal sería hardlinks, pero dejamos tu lógica)
     copiar_bloques_file_tag(src_file, src_tag, dst_file, dst_tag, meta_src, meta_dst, block_size);
 
+    log_info(logger,"##%d Tag creado %s:%s",query_id,dst_file,dst_tag);
+
     // Liberar
     t_file_tag_metadata_destroy(meta_src);
     t_file_tag_metadata_destroy(meta_dst);
@@ -433,7 +451,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
         meta->state = COMMITED;
         // 5. guardar metadata (protegido por mutex_metadata externo)
         t_file_tag_metadata_save(path_meta, meta);
-        log_info(logger, "## %d - commit de file:tag %s:%s", query_id, nombre_archivo, nombre_tag);
+        log_info(logger, "## %d - Commit de File:Tag %s:%s", query_id, nombre_archivo, nombre_tag);
     }
 
     pthread_mutex_unlock(&mutex_metadata); // liberar el lock que se tomo al inicio
@@ -638,7 +656,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
 
     dir_tag = string_from_format("%s/files/%s/%s", punto_montaje, nombre_archivo, nombre_tag);
     if (!dir_tag) {
-        log_error(logger, "## %d - DELETE: sin memoria para dir_tag", query_id);
+        log_error(logger, "%d - DELETE: sin memoria para dir_tag", query_id);
         list_destroy_and_destroy_elements(args, free);
         int err = WTF_ERROR;
         send(socket_cliente, &err, sizeof(int), 0);
@@ -647,7 +665,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
 
     path_meta = path_metadata(nombre_archivo, nombre_tag); // "%s/files/%s/%s/metadata.cfg"
     if (!path_meta) {
-        log_error(logger, "## %d - DELETE: sin memoria para path metadata", query_id);
+        log_error(logger, "%d - DELETE: sin memoria para path metadata", query_id);
         free(dir_tag);
         list_destroy_and_destroy_elements(args, free);
         int err = WTF_ERROR;
@@ -656,7 +674,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
     }
 
     if (access(path_meta, F_OK) != 0) {
-        log_error(logger, "## %d - Error: File/Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "%d - Error: File/Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
         free(dir_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(args, free);
@@ -668,7 +686,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
     t_file_tag_metadata* meta = NULL;
     meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
     if (!meta) {
-        log_error(logger, "## %d - DELETE: sin memoria para metadata", query_id);
+        log_error(logger, "%d - DELETE: sin memoria para metadata", query_id);
         free(dir_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(args, free);
@@ -696,19 +714,19 @@ void handle_delete(int socket_cliente, t_log* logger) {
                 log_info(logger, "## %d - %s:%s Se eliminó el hard link del bloque lógico %u al bloque físico %d",
                          query_id, nombre_archivo, nombre_tag, i, nro_bloque_fisico);
             } else {
-                log_warning(logger, "## %d - %s:%s No se pudo eliminar hard link %s (continuando)",
+                log_warning(logger, "%d - %s:%s No se pudo eliminar hard link %s (continuando)",
                             query_id, nombre_archivo, nombre_tag, path_logical);
             }
             free(path_logical);
         } else {
-            log_warning(logger, "## %d - %s:%s No se pudo construir path_logical para bloque %u (continuando)",
+            log_warning(logger, "%d - %s:%s No se pudo construir path_logical para bloque %u (continuando)",
                         query_id, nombre_archivo, nombre_tag, i);
         }
 
         // Construir path al bloque físico para consultar link-count
         char* path_physical = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico);
         if (!path_physical) {
-            log_warning(logger, "## %d - %s:%s No se pudo construir path_physical para bloque %d (continuando)",
+            log_warning(logger, "%d - %s:%s No se pudo construir path_physical para bloque %d (continuando)",
                         query_id, nombre_archivo, nombre_tag, nro_bloque_fisico);
             continue;
         }
@@ -718,7 +736,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
         if (links <= 1) {
             // Liberar el bloque físico en el bitmap (la función maneja su propio locking y persistencia)
             liberar_bloque_fisico(fs, nro_bloque_fisico);
-            log_info(logger, "## %d - Bloque Físico Liberado - Número de Bloque: %d", query_id, nro_bloque_fisico);
+            log_info(logger, "%d - Bloque Físico Liberado - Número de Bloque: %d", query_id, nro_bloque_fisico);
 
             // Actualizar blocks_hash_index (usar mutex_hash_index si se desea coherencia con otras rutinas)
             // blocks_hash_index_remove_entry_for_block ya hace locking a nivel de fichero internamente,
@@ -726,12 +744,12 @@ void handle_delete(int socket_cliente, t_log* logger) {
             pthread_mutex_lock(&mutex_hash_index);
             int rem_res = blocks_hash_index_remove_entry_for_block(punto_montaje, nro_bloque_fisico, logger);
             if (rem_res != 0) {
-                log_warning(logger, "## %d - blocks_hash_index_remove_entry_for_block falló para bloque %d (retval=%d)",
+                log_warning(logger, "%d - blocks_hash_index_remove_entry_for_block falló para bloque %d (retval=%d)",
                             query_id, nro_bloque_fisico, rem_res);
             }
             pthread_mutex_unlock(&mutex_hash_index);
         } else {
-            log_debug(logger, "## %d - Bloque físico %d todavía referenciado (links=%ld)", query_id, nro_bloque_fisico, links);
+            log_debug(logger, "%d - Bloque físico %d todavía referenciado (links=%ld)", query_id, nro_bloque_fisico, links);
         }
 
         free(path_physical);
@@ -742,7 +760,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
 
     /* eliminar metadata en disco */
     if (remove(path_meta) != 0) {
-        log_warning(logger, "## %d - No se pudo eliminar metadata %s: %s", query_id, path_meta, strerror(errno));
+        log_warning(logger, "%d - No se pudo eliminar metadata %s: %s", query_id, path_meta, strerror(errno));
     }
 
     /* intentar eliminar logical_blocks y limpiar residuos */
@@ -763,7 +781,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
                 closedir(d);
                 /* intentar eliminar de nuevo */
                 if (rmdir(dir_logical) != 0) {
-                    log_warning(logger, "## %d - rmdir dir_logical %s fallo tras limpieza: %s", query_id, dir_logical, strerror(errno));
+                    log_warning(logger, "%d - rmdir dir_logical %s fallo tras limpieza: %s", query_id, dir_logical, strerror(errno));
                 }
             } else {
                 log_debug(logger, "## %d - no existe dir_logical %s o no se pudo abrir: %s", query_id, dir_logical, strerror(errno));
@@ -774,7 +792,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
 
     /* eliminar directorio tag */
     if (rmdir(dir_tag) != 0) {
-        log_warning(logger, "## %d - rmdir tag %s fallo: %s", query_id, dir_tag, strerror(errno));
+        log_warning(logger, "%d - rmdir tag %s fallo: %s", query_id, dir_tag, strerror(errno));
     } else {
         log_info(logger, "## %d - Tag Eliminado %s:%s", query_id, nombre_archivo, nombre_tag);
     }

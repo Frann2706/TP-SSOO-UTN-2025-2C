@@ -233,7 +233,7 @@ void agregar_worker(char* worker_id, int socket_fd) {
 
     pthread_mutex_unlock(&mutex_workers);
 
-    log_info(logger, "[WORKER] Conectado id=%s fd=%d (total=%d)", worker_id, socket_fd, total_workers);
+    log_info(logger, "##Se conecta el Worker %d Cantidad de Workers: %d", worker_id, total_workers);
 }
 
 void quitar_worker_por_socket(int socket_fd) {
@@ -245,14 +245,14 @@ void quitar_worker_por_socket(int socket_fd) {
     if (!w) {
         pthread_mutex_unlock(&mutex_workers);
         free(key_socket);
-        log_warning(logger, "[WORKER] Desconexión de fd=%d, pero no estaba registrado", socket_fd);
+        log_warning(logger, "[WORKER] Desconexion de fd=%d, pero no estaba registrado", socket_fd);
         return;
     }
 
     int total_restante = (total_workers > 0) ? total_workers - 1 : 0;
 
     // Logueamos ANTES de liberar la estructura (para usar w->id)
-    log_info(logger, "[WORKER] Desconectado id=%s fd=%d (total=%d)", w->id, socket_fd, total_restante);
+    log_info(logger, "##Se desconecta el Worker %d Cantidad de Workers: %d", w->id, total_restante);
 
     dictionary_remove_and_destroy(diccionario_workers, key_socket, free_worker);
     total_workers = total_restante;
