@@ -617,7 +617,7 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
 
 void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){
     int tamanio = (int)strlen(contenido);
-    escribir_bytes(nombre_archivo, nombre_tag, base_direccion, (void*)contenido, tamanio, logger);
+    escribir_bytes(nombre_archivo, nombre_tag, base_direccion, (void*)contenido, tamanio, logger, query_id);
 }
 
 void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido){

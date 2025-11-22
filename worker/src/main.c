@@ -80,7 +80,6 @@ int main(int argc, char* argv[]) {
     handshake_worker_master(logger, id);
 
     inicializar_memoria(tam_memoria, block_size, logger);
-    
 
     pthread_t tid_master, tid_interpreter;
     pthread_create(&tid_master, NULL, master_escuchar, NULL);

@@ -163,7 +163,7 @@ void liberar_memoria(void) {
 
 //Busca una pagina en memoria y si no esta la pide en storage
 // En caso de no haber lugar ejecuta reemplzar pagina
-t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
+t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
 
     int marco_destino = -1;
     t_pagina* victima = NULL;
@@ -182,6 +182,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina) {
     paquete->codigo_operacion = OP_PEDIR_PAGINA; // definir en op_code.h
     crear_buffer(paquete);
 
+    cargar_int_buffer(paquete->buffer, qid);
     cargar_string_buffer(paquete->buffer, file);
     cargar_string_buffer(paquete->buffer, tag);
     cargar_int_buffer(paquete->buffer, nro_pagina);
@@ -276,7 +277,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         int offset = dir_actual % tam_marco;
 
         // Traer página, pedir a Storage si no está presente
-        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina);
+        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id);
         if (!pagina) {
             log_error(logger, "No se pudo obtener página %d de %s:%s", nro_pagina, file, tag);
             eliminar_paquete(paquete);
@@ -316,7 +317,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
 }
 
 // Escritura en memoria //
-void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger) {
+void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger, int query_id) {
     int bytes_escritos = 0;
 
     while (bytes_escritos < tamanio) {
@@ -324,7 +325,7 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
         int desplazamiento = direccion_logica % tam_marco;
 
         // Traigo o pido la página a Storage si no está
-        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina);
+        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id);
         if (!pagina) {
             log_error(logger, "No se pudo obtener la página %d de %s:%s", nro_pagina, file, tag);
             return;
