@@ -597,10 +597,11 @@ int write_block_file_tag(char* file, char* tag, int bloque_idx, int tamanio_escr
 
     if (links > 1) {
         // --- COPY-ON-WRITE (CoW) ---
-        log_info(logger, "## %d - WRITE_BLOCK (CoW): Bloque Logico %d, Fisico %d (links=%ld) requiere CoW.", query_id, bloque_idx, nro_bloque_fisico_actual, links);
+        log_info(logger, "%d - WRITE_BLOCK (CoW): Bloque Logico %d, Fisico %d (links=%ld) requiere CoW.", query_id, bloque_idx, nro_bloque_fisico_actual, links);
 
         // a. Reservar nuevo bloque (usa mutex_bitmap INTERNAMENTE)
-        int nro_bloque_nuevo = reservar_bloque_fisico(fs); 
+        int nro_bloque_nuevo = reservar_bloque_fisico(fs);
+        log_info(logger,"##%d Bloque Físico Reservado Número de Bloque: %d",query_id,nro_bloque_nuevo);
         if (nro_bloque_nuevo == -1) {
             log_error(logger, "## %d - WRITE_BLOCK: Espacio Insuficiente (CoW)", query_id);
             resultado = -4; // Error: Espacio Insuficiente
@@ -638,15 +639,15 @@ int write_block_file_tag(char* file, char* tag, int bloque_idx, int tamanio_escr
         
         // i. Eliminar link lógico viejo
         if (unlink(path_logico_actual) != 0) {
-            log_warning(logger, "## %d - WRITE_BLOCK CoW: Error al desenlazar %s: %s", query_id, path_logico_actual, strerror(errno));
+            log_warning(logger, "%d - WRITE_BLOCK CoW: Error al desenlazar %s: %s", query_id, path_logico_actual, strerror(errno));
         }
 
         // ii. Crear link lógico nuevo
         if (link(path_fisico_nuevo, path_logico_actual) != 0) {
-            log_error(logger, "## %d - WRITE_BLOCK CoW: Error al enlazar %s -> %s: %s", query_id, path_fisico_nuevo, path_logico_actual, strerror(errno));
+            log_error(logger, "%d - WRITE_BLOCK CoW: Error al enlazar %s -> %s: %s", query_id, path_fisico_nuevo, path_logico_actual, strerror(errno));
             resultado = -5; // Error de E/S
         } else {
-            log_info(logger, "## %d - Hard Link Agregado: %s:%s - bloque lógico %d al bloque físico %d", query_id, file, tag, bloque_idx, nro_bloque_nuevo);
+            log_info(logger, "%d - Hard Link Agregado: %s:%s - bloque lógico %d al bloque físico %d", query_id, file, tag, bloque_idx, nro_bloque_nuevo);
         }
 
         // iii. Actualizar metadata en memoria (dentro de mutex_metadata)
@@ -660,7 +661,7 @@ int write_block_file_tag(char* file, char* tag, int bloque_idx, int tamanio_escr
             blocks_hash_index_remove_entry_for_block(punto_montaje, nro_bloque_fisico_actual, logger); // ¡Línea Descomentada y Sincronizada!
             pthread_mutex_unlock(&mutex_hash_index); 
 
-            log_info(logger, "## %d - Bloque Físico Liberado: %d (post CoW y remoción de hash)", query_id, nro_bloque_fisico_actual);
+            log_info(logger, "##%d Bloque Físico Liberado Número de Bloque: %d", query_id, nro_bloque_fisico_actual);
         }
         
         free(path_fisico_nuevo);
@@ -838,7 +839,7 @@ void achicar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id
                 
                 // 1. liberar en el bitmap (protegido por mutex_bitmap interno a liberar_bloque_fisico)
                 liberar_bloque_fisico(fs, nro_bloque_fisico); // esta funcion ya usa mutex_bitmap
-                log_info(logger, "## %d - bloque fisico liberado: %d", query_id, nro_bloque_fisico);
+                log_info(logger, "##%d Bloque Físico Liberado Número de Bloque: %d", query_id, nro_bloque_fisico);
 
                 // 2. eliminar del indice de hashes (protegido por mutex_hash_index)
                 pthread_mutex_lock(&mutex_hash_index); 

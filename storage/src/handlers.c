@@ -472,7 +472,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     t_list* valores = recibir_paquete(socket_cliente);
     op_code error_code_respuesta = WTF_ERROR;
 
-    if (!valores || list_size(valores) != 3) {
+    if (!valores || list_size(valores) != 4) {
         log_error(logger, "handle_read_block: Paquete inválido (esperaba 3 items).");
         if(valores) list_destroy_and_destroy_elements(valores, free);
         int err = WTF_ERROR;
@@ -480,16 +480,17 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
         return;
     }
 
-    char* nombre_archivo = (char*) list_get(valores, 0);
-    char* nombre_tag     = (char*) list_get(valores, 1);
-    int nro_bloque_logico = *((int*) list_get(valores, 2));
+    int query_id = ((int*) list_get(valores, 0));
+    char* nombre_archivo = (char*) list_get(valores, 1);
+    char* nombre_tag     = (char*) list_get(valores, 2);
+    int nro_bloque_logico = *((int*) list_get(valores, 3));
 
-    log_info(logger, "[Storage] - READ_BLOCK %s:%s - Bloque Lógico: %d", nombre_archivo, nombre_tag, nro_bloque_logico);
+    log_info(logger, "READ_BLOCK %s:%s - Bloque Logico: %d", nombre_archivo, nombre_tag, nro_bloque_logico);
 
     char* path_meta = path_metadata(nombre_archivo, nombre_tag);
 
     if (access(path_meta, F_OK) == -1) {
-        log_error(logger, "[Storage] - Error READ_BLOCK: File / Tag inexistente: %s:%s", nombre_archivo, nombre_tag);
+        log_error(logger, "Error READ_BLOCK: File / Tag inexistente: %s:%s", nombre_archivo, nombre_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
         int err = WTF_ERROR;
@@ -502,7 +503,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     free(path_meta);
 
     if (nro_bloque_logico < 0 || nro_bloque_logico >= (int)meta->block_count) {
-        log_error(logger, "[Storage] - Error READ_BLOCK: Lectura fuera de límite. Bloque %d solicitado, archivo tiene %u bloques (%s:%s).", nro_bloque_logico, meta->block_count, nombre_archivo, nombre_tag);
+        log_error(logger, "Error READ_BLOCK: Lectura fuera de límite. Bloque %d solicitado, archivo tiene %u bloques (%s:%s).", nro_bloque_logico, meta->block_count, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
         list_destroy_and_destroy_elements(valores, free);
         int err = WTF_ERROR;
@@ -538,7 +539,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_bloque_fisico]); // desbloqueo el acceso
 
     if (bytes_leidos != (size_t)block_size) { // fread devuelve size_t
-        log_error(logger, "[Storage] - Error READ_BLOCK: Lectura incompleta (fread) del bloque físico %d (leídos %zu, esperados %d)", nro_bloque_fisico, bytes_leidos, block_size);
+        log_error(logger, "READ_BLOCK: Lectura incompleta (fread) del bloque físico %d (leídos %zu, esperados %d)", nro_bloque_fisico, bytes_leidos, block_size);
         free(buffer_bloque);
         list_destroy_and_destroy_elements(valores, free);
         int err = WTF_ERROR;
@@ -553,9 +554,9 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     agregar_a_paquete(paquete_respuesta, buffer_bloque, block_size);
 
     if (enviar_paquete(paquete_respuesta, socket_cliente) < 0) {
-        log_error(logger, "[Storage] - Error enviando contenido del bloque %d al worker (%s:%s)", nro_bloque_logico, nombre_archivo, nombre_tag);
+        log_error(logger, "Error enviando contenido del bloque %d al worker (%s:%s)", nro_bloque_logico, nombre_archivo, nombre_tag);
     } else {
-        log_info(logger, "## [Storage] - Bloque Lógico Leído %s:%s Número de Bloque: %d", nombre_archivo, nombre_tag, nro_bloque_logico);
+        log_info(logger, "##%d Bloque Lógico Leído %s:%s Número de Bloque: %d",query_id,nombre_archivo, nombre_tag, nro_bloque_logico);
     }
 
     free(buffer_bloque);
@@ -736,7 +737,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
         if (links <= 1) {
             // Liberar el bloque físico en el bitmap (la función maneja su propio locking y persistencia)
             liberar_bloque_fisico(fs, nro_bloque_fisico);
-            log_info(logger, "%d - Bloque Físico Liberado - Número de Bloque: %d", query_id, nro_bloque_fisico);
+            log_info(logger, "##%d Bloque Físico Liberado Número de Bloque: %d", query_id, nro_bloque_fisico);
 
             // Actualizar blocks_hash_index (usar mutex_hash_index si se desea coherencia con otras rutinas)
             // blocks_hash_index_remove_entry_for_block ya hace locking a nivel de fichero internamente,
