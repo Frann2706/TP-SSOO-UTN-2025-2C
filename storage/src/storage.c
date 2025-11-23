@@ -521,18 +521,39 @@ void desasignar_bloques_logicos(t_file_tag_metadata* meta, int nuevo_tamanio, t_
 void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, t_file_tag_metadata* meta_src, t_file_tag_metadata* meta_dst, int block_size) {
     for (int i = 0; i < meta_src->block_count; ++i) {
         int nro_fisico_origen = meta_src->block_numbers[i];
-        int nro_fisico_destino = meta_dst->block_numbers[i]; // si se clonan, deberia ser nro_fisico_origen, pero tu logica de tag clona bloques, no punteros.
+        int nro_fisico_destino = meta_dst->block_numbers[i];
 
+        // --- 1. manejo de auto-bloqueo ---
+        if (nro_fisico_origen == nro_fisico_destino) {
+            // si son el mismo bloque fisico, no hay carrera de i/o entre origen y destino, 
+            // pero tampoco puede ocurrir una copia real (src == dst).
+            // dado que el enunciado de tag implica una *copia completa* de directorios 
+            // (lo cual incluye *crear* nuevos bloques fisicos), 
+            // la unica vez que esto deberia ocurrir es si el bloque 0 fue copiado a si mismo, 
+            // o si meta_dst->block_numbers fue mal inicializado.
+            // asumiremos que esta operacion no debe hacerse si son el mismo bloque.
+            
+            // nota: si tu logica espera copiar un bloque al mismo lugar, esto es un error de diseño 
+            // en 'tag'. si 'tag' debe clonar, DEBE reservar nuevos bloques.
+            // sin embargo, para evitar el deadlock, saltaremos la i/o y el lock:
+            continue; 
+        }
+
+        // --- 2. ordenacion estricta de locks ---
+        int lock1_nro = (nro_fisico_origen < nro_fisico_destino) ? nro_fisico_origen : nro_fisico_destino;
+        int lock2_nro = (nro_fisico_origen < nro_fisico_destino) ? nro_fisico_destino : nro_fisico_origen;
+
+        // adquirir los locks en orden ascendente (lock1 antes que lock2)
+        pthread_mutex_lock(&mutexes_bloques_fisicos[lock1_nro]);
+        pthread_mutex_lock(&mutexes_bloques_fisicos[lock2_nro]);
+        
+        // --- 3. ejecutar i/o (copia) ---
         char src_block_path[256], dst_block_path[256];
         snprintf(src_block_path, sizeof(src_block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_fisico_origen);
         snprintf(dst_block_path, sizeof(dst_block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, nro_fisico_destino);
 
-        // --- bloquear origen (lectura) y destino (escritura) ---
-        pthread_mutex_lock(&mutexes_bloques_fisicos[nro_fisico_origen]);
-        pthread_mutex_lock(&mutexes_bloques_fisicos[nro_fisico_destino]);
-
         FILE* src = fopen(src_block_path, "rb");
-        FILE* dst = fopen(dst_block_path, "wb"); // 'wb' trunca y escribe, asegurando la copia
+        FILE* dst = fopen(dst_block_path, "wb"); 
 
         if (src && dst) {
             char* buffer = malloc(block_size);
@@ -551,9 +572,9 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
             if (dst) fclose(dst);
         }
 
-        // --- desbloquear origen y destino ---
-        pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_fisico_destino]);
-        pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_fisico_origen]);
+        // --- 4. desbloquear en orden inverso a la adquisicion ---
+        pthread_mutex_unlock(&mutexes_bloques_fisicos[lock2_nro]);
+        pthread_mutex_unlock(&mutexes_bloques_fisicos[lock1_nro]);
     }
 }
 

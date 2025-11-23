@@ -44,7 +44,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
         log_error(logger, "[CREATE] recibir_paquete devolvió NULL");
-        int res = 0; // LISTO_ERR
+        int res = WTF_ERROR; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         return;
     }
@@ -52,7 +52,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     if (list_size(valores) != 3) {
         log_error(logger, "[CREATE] cantidad de items incorrecta (%d)", list_size(valores));
         list_destroy_and_destroy_elements(valores, free);
-        int res = 0; // LISTO_ERR
+        int res = WTF_ERROR; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         return;
     }
@@ -80,7 +80,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     if (fchk) {
         fclose(fchk);
         log_error(logger, "%d - CREATE rechazado: ya existe %s", query_id, path);
-        int res = 0; // LISTO_ERR
+        int res = WTF_ERROR; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         free(path);
         list_destroy_and_destroy_elements(valores, free);
@@ -91,7 +91,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
     if (!meta) {
         log_error(logger, "%d - CREATE: sin memoria para metadata %s:%s", query_id, nombre_archivo, nombre_tag);
-        int res = 0; // LISTO_ERR
+        int res = WTF_ERROR; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         free(path);
         list_destroy_and_destroy_elements(valores, free);
@@ -110,7 +110,7 @@ void handle_create(int socket_cliente, t_log* logger) {
         if (cfg) config_destroy(cfg);
         t_file_tag_metadata_destroy(meta);
         free(path);
-        int res = 0; // LISTO_ERR
+        int res = WTF_ERROR; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         list_destroy_and_destroy_elements(valores, free);
         return;
@@ -412,7 +412,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
             int nro_bloque_existente = buscar_nro_bloque_por_hash(hash_actual, logger);
 
             if (nro_bloque_existente != -1 && nro_bloque_existente != nro_bloque_actual) {
-                // ¡deduplicacion!
+                // ¡deduplicacion!handle_p
                 log_info(logger, "## %d - deduplicacion de bloque: %s:%s bloque logico %u se reasigna de %d a %d",
                          query_id, nombre_archivo, nombre_tag, i, nro_bloque_actual, nro_bloque_existente);
 
@@ -560,7 +560,6 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     }
 
     free(buffer_bloque);
-    eliminar_paquete(paquete_respuesta);
     list_destroy_and_destroy_elements(valores, free);
 }
 
