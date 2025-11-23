@@ -480,7 +480,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
         return;
     }
 
-    int query_id = ((int*) list_get(valores, 0));
+    int query_id = *((int*) list_get(valores, 0));
     char* nombre_archivo = (char*) list_get(valores, 1);
     char* nombre_tag     = (char*) list_get(valores, 2);
     int nro_bloque_logico = *((int*) list_get(valores, 3));
@@ -547,6 +547,8 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
         return;
     }
 
+    log_info(logger, "##%d Bloque Lógico Leído %s:%s Número de Bloque: %d",query_id,nombre_archivo, nombre_tag, nro_bloque_logico);
+
     // Enviar contenido al Worker (igual que antes)
     t_paquete* paquete_respuesta = malloc(sizeof(t_paquete));
     paquete_respuesta->codigo_operacion = LISTO_OK;
@@ -555,8 +557,6 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
 
     if (enviar_paquete(paquete_respuesta, socket_cliente) < 0) {
         log_error(logger, "Error enviando contenido del bloque %d al worker (%s:%s)", nro_bloque_logico, nombre_archivo, nombre_tag);
-    } else {
-        log_info(logger, "##%d Bloque Lógico Leído %s:%s Número de Bloque: %d",query_id,nombre_archivo, nombre_tag, nro_bloque_logico);
     }
 
     free(buffer_bloque);
