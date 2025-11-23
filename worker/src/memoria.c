@@ -280,62 +280,59 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
 
 // LEctura completa y enviar resultados 
 void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger, int query_id) {
-    t_paquete* paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = OP_WORKER_LECTURA; 
-    crear_buffer(paquete);
+    // 1. Buffer temporal para juntar todas las partes
+    char* buffer_completo = malloc(tamanio);
+    int bytes_leidos_total = 0;
 
-    int bytes_leidos = 0;
-
-    while (bytes_leidos < tamanio) {
-        int dir_actual = dir_base + bytes_leidos;
-
+    // --- BUCLE DE LECTURA (Solo junta datos, no toca el paquete) ---
+    while (bytes_leidos_total < tamanio) {
+        int dir_actual = dir_base + bytes_leidos_total;
         int nro_pagina = dir_actual / tam_marco;
         int offset = dir_actual % tam_marco;
 
-        // Traer página, pedir a Storage si no está presente
         t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id);
         if (!pagina) {
-            log_error(logger, "No se pudo obtener página %d de %s:%s", nro_pagina, file, tag);
-            eliminar_paquete(paquete);
-            return;
+            log_error(logger, "No se pudo obtener página %d", nro_pagina);
+            free(buffer_completo);
+            return; // Manejar error acorde a tu lógica
         }
 
         int espacio_en_pagina = tam_marco - offset;
-        int bytes_a_leer = (tamanio - bytes_leidos < espacio_en_pagina) ? (tamanio - bytes_leidos) : espacio_en_pagina;
+        int bytes_a_leer = (tamanio - bytes_leidos_total < espacio_en_pagina) ? 
+                           (tamanio - bytes_leidos_total) : espacio_en_pagina;
 
         void* dir_marco = direccion_marco(pagina->marco);
-        if (!dir_marco) {
-            log_error(logger, "Error obteniendo dirección marco %d", pagina->marco);
-            eliminar_paquete(paquete);
-            return;
-        }
-
-        // Agregar los datos al paquete
-        pthread_mutex_lock(&mutex_memoria_interna);
-        cargar_int_buffer(paquete->buffer, query_id);
-        agregar_a_paquete(paquete, (char*)dir_marco + offset, bytes_a_leer);
-        ////usleep(retardo_memoria * 1000);
+        
+        // Copiamos al buffer grande
+        pthread_mutex_lock(&mutex_memoria_interna); // Protegemos lectura de RAM
+        memcpy(buffer_completo + bytes_leidos_total, (char*)dir_marco + offset, bytes_a_leer);
         pthread_mutex_unlock(&mutex_memoria_interna);
-        char* tmp = malloc(bytes_a_leer + 1);
-        memcpy(tmp, (char*)dir_marco + offset, bytes_a_leer);
-        tmp[bytes_a_leer] = '\0';
 
-        log_info(logger, "%s, eso leí (%d bytes)", tmp, bytes_a_leer);
-
-        free(tmp);
-
-        // Actualizar métricas y bits
+        // Actualizar metadata
         pthread_mutex_lock(&mutex_marcos);
         pagina->uso = true;
         pagina->ultima_ref = obtener_timestamp_ms();
         pthread_mutex_unlock(&mutex_marcos);
-        bytes_leidos += bytes_a_leer;
 
+        bytes_leidos_total += bytes_a_leer;
     }
 
-    // Enviar paquete  a Master
+    // --- ENVIO DEL PAQUETE (Una sola vez, fuera del while) ---
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = OP_WORKER_LECTURA; 
+    crear_buffer(paquete);
+  
+    
+    // Agregamos: 1. QID, 2. TAMAÑO, 3. DATOS PUROS
+    agregar_a_paquete(paquete, &query_id, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+    agregar_a_paquete(paquete, buffer_completo, tamanio); 
+
     enviar_paquete(paquete, socket_master);
     eliminar_paquete(paquete);
+    free(buffer_completo);
+    
+    log_info(logger, "Envio lectura completa de %d bytes (QID %d)", tamanio, query_id);
 }
 
 // Escritura en memoria //

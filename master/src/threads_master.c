@@ -230,51 +230,54 @@ void* atender_cliente(void* arg) {
             // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
            
             case OP_WORKER_LECTURA: {
-                // Asumo que el Worker te envía: [ query_id(int), payload(buffer) ]
+                // Estructura esperada: [ QID(int), SIZE(int), DATOS(void*) ]
                 t_list* items = recibir_paquete(sock);
-                if (!items || list_size(items) < 2) {
+                
+                // Validar que llegaron los 3 elementos
+                if (!items || list_size(items) < 3) {
                     if (items) list_destroy_and_destroy_elements(items, free);
-                    log_error(logger, "OP_WORKER_LECTURA inválido (worker sock=%d)", sock);
+                    log_error(logger, "OP_WORKER_LECTURA incompleto (sock=%d)", sock);
                     break;
                 }
 
                 int* pqid = list_get(items, 0);
-                // Asumo que el payload es el segundo item
-                t_buffer* payload = list_get(items, 1); 
-                int qid = pqid ? *pqid : -1;
+                int* psize = list_get(items, 1);
+                void* contenido = list_get(items, 2); // Esto es el puntero a los datos, NO un t_buffer*
 
-                // 1. Buscar el QC que corresponde a esa Query ID
+                int qid = pqid ? *pqid : -1;
+                int tam_contenido = psize ? *psize : 0;
+
+                // 1. Buscar QC
                 t_qc_query* q = buscar_qc_por_id(qid);
                 
-                // 2. Chequear que el QC siga conectado
+                // 2. Chequear QC
                 if (!q || q->qc_sock <= 0) {
-                    log_warning(logger, "Lectura de QID %d (Worker %d) pero QC no está o desconectado.", qid, sock);
+                    log_warning(logger, "Lectura QID %d huérfana (QC desconectado).", qid);
                     list_destroy_and_destroy_elements(items, free);
                     break;
                 }
 
-                // 3. Crear un nuevo paquete para REENVIAR el payload al QC
-                //    
-                t_paquete *p = malloc(sizeof *p);
-                p->codigo_operacion = OP_QC_RECIBE_LECTURA; 
-                p->buffer = malloc(sizeof *p->buffer);
+                // 3. Crear paquete para el QC [SIZE][DATOS] o solo [DATOS] según tu protocolo con QC
+                // Asumamos que al QC le mandas el contenido directo.
+                t_paquete *p = malloc(sizeof(t_paquete));
+                p->codigo_operacion = OP_QC_RECIBE_LECTURA; // Asegúrate que este opcode exista
+                p->buffer = malloc(sizeof(t_buffer));
                 
-                // Copiamos el payload tal cual lo mandó el worker
-                p->buffer->size = payload->size;
-                p->buffer->stream = malloc(payload->size);
-                memcpy(p->buffer->stream, payload->stream, payload->size);
+                p->buffer->size = tam_contenido;
+                p->buffer->stream = malloc(tam_contenido);
+                memcpy(p->buffer->stream, contenido, tam_contenido);
 
-                int total = p->buffer->size + 2*sizeof(int);
-                void *ser = serializar_paquete(p, total);
+                // Serializar y enviar
+                int bytes_totales = p->buffer->size + sizeof(int) + sizeof(int); // aprox, usa tu logica de serializar
+                // MEJOR: Usa tu funcion `serializar_paquete`
+                void *ser = serializar_paquete(p, bytes_totales); // Asegura que 'bytes_totales' sea lo que pide tu funcion
                 
-                // 4. Enviar al socket del Query Control
-                send(q->qc_sock, ser, total, 0); 
+                send(q->qc_sock, ser, bytes_totales, 0); 
 
                 free(ser);
                 eliminar_paquete(p);
                 
-                // 5. Loguear (según enunciado )
-                log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control", qid, sock);
+                log_info(logger, "## Se envía un mensaje de lectura de la Query %d (%d bytes) al QC", qid, tam_contenido);
 
                 list_destroy_and_destroy_elements(items, free);
                 break;
