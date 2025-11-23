@@ -688,7 +688,7 @@ void flush_lista_paginas(t_list* lista, int qid) {
         if (pag->presente && pag->modificada) {
             // costo de acceso a memoria interna antes del write-back
             usleep(retardo_memoria * 1000);
-            escribir_pagina_en_storage(pag);
+            escribir_pagina_en_storage(pag, qid);
             pag->modificada = false;
 
             log_info(logger, "## Query %d: FLUSH - %s:%s - Página %d (Marco %d) persistida", qid, pag->file, pag->tag, pag->nro_pagina, pag->marco);

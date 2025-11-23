@@ -190,7 +190,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
     enviar_paquete(paquete, socket_storage);
     eliminar_paquete(paquete);
 
-     // 2) Recibir código de operación de respuesta
+    // 2) Recibir código de operación de respuesta
     int cod_op = recibir_operacion(socket_storage, logger);
     if (cod_op != LISTO_OK) {
         log_error(logger, "Error al recibir pagina %d de %s:%s (cod_op=%d)", 
@@ -243,7 +243,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
         
         pthread_mutex_unlock(&mutex_marcos); // Libero marcos durante la escritura en storage
         
-        escribir_pagina_en_storage(victima); 
+        escribir_pagina_en_storage(victima, qid); 
 
         pthread_mutex_lock(&mutex_marcos); 
         victima->modificada = false; // Ya se escribió, limpia el bit
@@ -476,13 +476,13 @@ reemplazar:; // nombre para salir del bucle
     return victima;
 }
 
-void escribir_pagina_en_storage(t_pagina* pagina) {
+void escribir_pagina_en_storage(t_pagina* pagina, int query_id) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = OP_WRITE_PAGINA;
+    paquete->codigo_operacion = OP_WRITE_BLOCK;
     crear_buffer(paquete); 
 
     // 3. Carga de datos al buffer
-    
+
     cargar_string_buffer(paquete->buffer, pagina->file);
     cargar_string_buffer(paquete->buffer, pagina->tag);
     cargar_int_buffer(paquete->buffer, pagina->nro_pagina);
@@ -493,6 +493,8 @@ void escribir_pagina_en_storage(t_pagina* pagina) {
     pthread_mutex_lock(&mutex_memoria_interna);
     agregar_a_paquete(paquete, dir, tam_marco);
     pthread_mutex_unlock(&mutex_memoria_interna);
+
+    cargar_int_buffer(paquete->buffer, query_id);
 
     // 4. Envío y Liberación de Recursos
     enviar_paquete(paquete, socket_storage);

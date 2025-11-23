@@ -16,6 +16,7 @@
 #include <errno.h>
 #include "handlers.h"
 
+
 extern char* punto_montaje;
 extern t_log* logger;
 extern bool fresh_start;
@@ -589,7 +590,9 @@ void handle_write_block(int socket_cliente, t_log* logger) {
     if (access(path_meta, F_OK) == -1) {
         log_error(logger, "## %d - Error: File / Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
         resultado = WTF_ERROR; 
-        goto fin_handler;
+        send(socket_cliente, &resultado, sizeof(int), 0);
+        free(path_meta);
+        list_destroy_and_destroy_elements(valores, free);
     }
 
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
@@ -600,13 +603,17 @@ void handle_write_block(int socket_cliente, t_log* logger) {
         log_error(logger, "## %d - Error: Escritura no permitida. %s:%s está COMMITED.", query_id, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
         resultado = WTF_ERROR; // ESCRITURA_NO_PERMITIDA
-        goto fin_handler;
+        send(socket_cliente, &resultado, sizeof(int), 0);
+        free(path_meta);
+        list_destroy_and_destroy_elements(valores, free);
     }
     if (nro_bloque_logico < 0 || nro_bloque_logico >= (int)meta->block_count) {
         log_error(logger, "## %d - Error: Escritura fuera de limite. Bloque %d no asignado.", query_id, nro_bloque_logico);
         t_file_tag_metadata_destroy(meta);
         resultado = WTF_ERROR; // FUERA_DE_LIMITE
-        goto fin_handler;
+        send(socket_cliente, &resultado, sizeof(int), 0);
+        free(path_meta);
+        list_destroy_and_destroy_elements(valores, free);
     }
 
     // LLAMAR FUNCION COPY-ON-WRITE
@@ -623,8 +630,6 @@ void handle_write_block(int socket_cliente, t_log* logger) {
     }
     
     t_file_tag_metadata_destroy(meta);
-
-fin_handler:
     send(socket_cliente, &resultado, sizeof(int), 0);
     free(path_meta);
     list_destroy_and_destroy_elements(valores, free);

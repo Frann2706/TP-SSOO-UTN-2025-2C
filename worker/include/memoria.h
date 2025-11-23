@@ -84,6 +84,6 @@ t_pagina* reemplazo_LRU(void);
 t_pagina* reemplazo_CLOCKM(void);
 
 
-void escribir_pagina_en_storage(t_pagina* pagina);
+void escribir_pagina_en_storage(t_pagina* pagina, int query_id);
 
 #endif /* MEMORIA_H_ */
