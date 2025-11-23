@@ -46,6 +46,17 @@ int main(int argc, char* argv[]) {
             case FIN_ERROR:{
                 
             }
+
+            case OP_QC_RECIBE_LECTURA:{
+
+                char* MENSAJE = recibir_nombre(socket_master,logger);
+                log_info(logger,"Me llego examentamente %s y renovaron a borjita",MENSAJE);
+                free(MENSAJE);
+                break;
+
+
+            }
+
             case -1:{
                 log_error(logger, "Se desconectó el Kernel");
                 config_destroy(config);
