@@ -375,7 +375,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
 // COMMIT
 void handle_commit(int socket_cliente, t_log* logger) {
     usleep(retardo_operacion * 1000);
-
+    log_info(logger, "commit time");
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores || list_size(valores) != 3) {
         log_error(logger, "handle_commit: paquete invalido");
@@ -392,7 +392,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
     t_file_tag_metadata* meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
     
     // Bloqueamos la metadata para toda la operacion de commit/deduplicacion
-    pthread_mutex_lock(&mutex_metadata); 
+    //pthread_mutex_lock(&mutex_metadata); 
     t_file_tag_metadata_load(path_meta, meta);
 
     if (meta->state == COMMITED) {
@@ -455,7 +455,7 @@ void handle_commit(int socket_cliente, t_log* logger) {
         log_info(logger, "## %d - Commit de File:Tag %s:%s", query_id, nombre_archivo, nombre_tag);
     }
 
-    pthread_mutex_unlock(&mutex_metadata); // liberar el lock que se tomo al inicio
+    //pthread_mutex_unlock(&mutex_metadata); // liberar el lock que se tomo al inicio
     
     t_file_tag_metadata_destroy(meta);
     free(path_meta);
@@ -656,6 +656,15 @@ void handle_delete(int socket_cliente, t_log* logger) {
 
     log_info(logger, "DELETE %s:%s (query %d)", nombre_archivo, nombre_tag, query_id);
 
+    // Proteger tag especial initial_file:BASE (no debe borrarse)
+    if (strcmp(nombre_archivo, "initial_file") == 0 && strcmp(nombre_tag, "BASE") == 0) {
+        log_warning(logger, "## %d - DELETE rechazado: intento de eliminar initial_file:BASE prohibido", query_id);
+        int err = WTF_ERROR;
+        list_destroy_and_destroy_elements(args, free);
+        send(socket_cliente, &err, sizeof(int), 0);
+        return;
+    }
+
     char* dir_tag = NULL;
     char* path_meta = NULL;
 
@@ -683,8 +692,8 @@ void handle_delete(int socket_cliente, t_log* logger) {
         free(dir_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(args, free);
-        int no_exist = 0;
-        send(socket_cliente, &no_exist, sizeof(int), 0);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -700,115 +709,156 @@ void handle_delete(int socket_cliente, t_log* logger) {
         return;
     }
 
+    // Cargar metadata (usa mutex_metadata internamente)
     t_file_tag_metadata_load(path_meta, meta);
 
-    /* Iterar sobre cada bloque lógico, eliminar hard link lógico y, si corresponde,
-     * liberar bloque físico en bitmap y actualizar índice.
-     *
-     * Nota crítica: NO tomar mutex_bitmap aquí antes de llamar a liberar_bloque_fisico,
-     * porque liberar_bloque_fisico ya maneja el locking interno y tomar el mutex externo
-     * causaría deadlock.
-    */
-    for (uint32_t i = 0; i < meta->block_count; ++i) {
-        int nro_bloque_fisico = meta->block_numbers[i];
+    // Copiar lista de bloques a memoria local bajo mutex_metadata y eliminar metadata en disco
+    int* blocks_copy = NULL;
+    uint32_t blocks_count = meta->block_count;
 
-        // Construir path al bloque lógico y eliminarlo
-        char* path_logical = string_from_format("%s/logical_blocks/%06u.dat", dir_tag, i);
-        if (path_logical) {
-            if (eliminar_logical_block(path_logical) == 0) {
-                log_info(logger, "## %d - %s:%s Se eliminó el hard link del bloque lógico %u al bloque físico %d",
-                         query_id, nombre_archivo, nombre_tag, i, nro_bloque_fisico);
-            } else {
-                log_warning(logger, "%d - %s:%s No se pudo eliminar hard link %s (continuando)",
-                            query_id, nombre_archivo, nombre_tag, path_logical);
-            }
-            free(path_logical);
+    pthread_mutex_lock(&mutex_metadata);
+    if (blocks_count > 0 && meta->block_numbers) {
+        blocks_copy = malloc(sizeof(int) * blocks_count);
+        if (blocks_copy) {
+            memcpy(blocks_copy, meta->block_numbers, sizeof(int) * blocks_count);
         } else {
-            log_warning(logger, "%d - %s:%s No se pudo construir path_logical para bloque %u (continuando)",
-                        query_id, nombre_archivo, nombre_tag, i);
+            log_error(logger, "%d - DELETE: sin memoria para copia de bloques", query_id);
+            pthread_mutex_unlock(&mutex_metadata);
+            t_file_tag_metadata_destroy(meta);
+            free(path_meta);
+            free(dir_tag);
+            list_destroy_and_destroy_elements(args, free);
+            int err = WTF_ERROR;
+            send(socket_cliente, &err, sizeof(int), 0);
+            return;
         }
-
-        // Construir path al bloque físico para consultar link-count
-        char* path_physical = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico);
-        if (!path_physical) {
-            log_warning(logger, "%d - %s:%s No se pudo construir path_physical para bloque %d (continuando)",
-                        query_id, nombre_archivo, nombre_tag, nro_bloque_fisico);
-            continue;
-        }
-
-        long links = obtener_link_count(path_physical);
-
-        if (links <= 1) {
-            // Liberar el bloque físico en el bitmap (la función maneja su propio locking y persistencia)
-            liberar_bloque_fisico(fs, nro_bloque_fisico);
-            log_info(logger, "##%d Bloque Físico Liberado Número de Bloque: %d", query_id, nro_bloque_fisico);
-
-            // Actualizar blocks_hash_index (usar mutex_hash_index si se desea coherencia con otras rutinas)
-            // blocks_hash_index_remove_entry_for_block ya hace locking a nivel de fichero internamente,
-            // pero usamos mutex_hash_index para sincronizar con funciones que usan pthread_mutex sobre el índice.
-            pthread_mutex_lock(&mutex_hash_index);
-            int rem_res = blocks_hash_index_remove_entry_for_block(punto_montaje, nro_bloque_fisico, logger);
-            if (rem_res != 0) {
-                log_warning(logger, "%d - blocks_hash_index_remove_entry_for_block falló para bloque %d (retval=%d)",
-                            query_id, nro_bloque_fisico, rem_res);
-            }
-            pthread_mutex_unlock(&mutex_hash_index);
-        } else {
-            log_debug(logger, "%d - Bloque físico %d todavía referenciado (links=%ld)", query_id, nro_bloque_fisico, links);
-        }
-
-        free(path_physical);
     }
 
-    /* liberar la metadata en memoria */
+    // Intentar eliminar/metadato del disco (hacer visible la eliminación)
+    if (remove(path_meta) != 0) {
+        log_warning(logger, "%d - DELETE: no se pudo eliminar metadata %s: %s", query_id, path_meta, strerror(errno));
+        // aunque no se pueda eliminar, continuamos con la limpieza lógica; la persistencia puede fallar
+    }
+    pthread_mutex_unlock(&mutex_metadata);
+
+    // Ya no necesitamos meta->block_numbers (la copia está en blocks_copy)
     t_file_tag_metadata_destroy(meta);
 
-    /* eliminar metadata en disco */
-    if (remove(path_meta) != 0) {
-        log_warning(logger, "%d - No se pudo eliminar metadata %s: %s", query_id, path_meta, strerror(errno));
-    }
+    // Iterar sobre cada bloque lógico (usando blocks_copy) y liberar hard link y bloque físico si corresponde
+    if (blocks_copy && blocks_count > 0) {
+        for (uint32_t i = 0; i < blocks_count; ++i) {
+            int nro_bloque_fisico = blocks_copy[i];
+            // Construir paths
+            char* path_bloque_logico = string_from_format("%s/logical_blocks/%06u.dat", dir_tag, i);
+            char* path_bloque_fisico = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico);
 
-    /* intentar eliminar logical_blocks y limpiar residuos */
-    char* dir_logical = string_from_format("%s/logical_blocks", dir_tag);
-    if (dir_logical) {
-        if (rmdir(dir_logical) != 0) {
-            DIR* d = opendir(dir_logical);
-            if (d) {
-                struct dirent* entry;
-                while ((entry = readdir(d)) != NULL) {
-                    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
-                    char* child = string_from_format("%s/%s", dir_logical, entry->d_name);
-                    if (child) {
-                        unlink(child);
-                        free(child);
+            if (!path_bloque_logico || !path_bloque_fisico) {
+                log_error(logger, "%d - DELETE: sin memoria para paths en i=%u", query_id, i);
+                free(path_bloque_logico);
+                free(path_bloque_fisico);
+                continue;
+            }
+
+            // Eliminamos el hard link lógico
+            if (unlink(path_bloque_logico) == 0) {
+                log_info(logger, "## %d - hard link eliminado: %s:%s - bloque lógico %u al bloque físico %d",
+                         query_id, nombre_archivo, nombre_tag, i, nro_bloque_fisico);
+
+                // Verificar si el bloque físico quedó sin referencias (solo queda physical_blocks)
+                if (obtener_link_count(path_bloque_fisico) <= 1) {
+                    // liberar_bloque_fisico hace locking interno sobre mutex_bitmap
+                    liberar_bloque_fisico(fs, nro_bloque_fisico);
+
+                    // Actualizar índice de hashes (esta función puede usar mutex_hash_index internamente)
+                    pthread_mutex_lock(&mutex_hash_index);
+                    int rem_res = blocks_hash_index_remove_entry_for_block(punto_montaje, nro_bloque_fisico, logger);
+                    if (rem_res != 0) {
+                        log_warning(logger, "%d - blocks_hash_index_remove_entry_for_block falló para bloque %d (retval=%d)",
+                                    query_id, nro_bloque_fisico, rem_res);
                     }
-                }
-                closedir(d);
-                /* intentar eliminar de nuevo */
-                if (rmdir(dir_logical) != 0) {
-                    log_warning(logger, "%d - rmdir dir_logical %s fallo tras limpieza: %s", query_id, dir_logical, strerror(errno));
+                    pthread_mutex_unlock(&mutex_hash_index);
+
+                    log_info(logger, "## %d - Bloque Físico Liberado Número de Bloque: %d", query_id, nro_bloque_fisico);
+                } else {
+                    log_debug(logger, "%d - Bloque físico %d todavía referenciado (links=%ld)", query_id, nro_bloque_fisico, obtener_link_count(path_bloque_fisico));
                 }
             } else {
-                log_debug(logger, "## %d - no existe dir_logical %s o no se pudo abrir: %s", query_id, dir_logical, strerror(errno));
+                log_warning(logger, "## %d - No se pudo eliminar hardlink lógico %s: %s", query_id, path_bloque_logico, strerror(errno));
             }
+
+            free(path_bloque_logico);
+            free(path_bloque_fisico);
+        }
+        free(blocks_copy);
+    }
+
+    // Intentar eliminar el directorio logical_blocks y limpiar residuos
+    char* dir_logical = string_from_format("%s/logical_blocks", dir_tag);
+    if (dir_logical) {
+        // intentamos eliminar recursivamente (si quedan archivos, los eliminamos)
+        DIR* d = opendir(dir_logical);
+        if (d) {
+            struct dirent* entry;
+            while ((entry = readdir(d)) != NULL) {
+                if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+                char* to_remove = string_from_format("%s/%s", dir_logical, entry->d_name);
+                if (to_remove) {
+                    if (unlink(to_remove) == 0) {
+                        log_debug(logger, "DELETE: eliminado residual %s", to_remove);
+                    } else {
+                        log_warning(logger, "DELETE: no se pudo eliminar residual %s (%s)", to_remove, strerror(errno));
+                    }
+                    free(to_remove);
+                }
+            }
+            closedir(d);
+        }
+        if (rmdir(dir_logical) != 0) {
+            // puede fallar si aún quedan ficheros o permisos
+            log_debug(logger, "DELETE: no se pudo rmdir %s: %s", dir_logical, strerror(errno));
         }
         free(dir_logical);
     }
 
-    /* eliminar directorio tag */
+    // Intentar eliminar el directorio del tag
     if (rmdir(dir_tag) != 0) {
-        log_warning(logger, "%d - rmdir tag %s fallo: %s", query_id, dir_tag, strerror(errno));
+        log_debug(logger, "DELETE: no se pudo rmdir %s: %s", dir_tag, strerror(errno));
+        // Intentamos eliminar recursivamente su contenido (si queda algo)
+        DIR* d2 = opendir(dir_tag);
+        if (d2) {
+            struct dirent* entry2;
+            while ((entry2 = readdir(d2)) != NULL) {
+                if (strcmp(entry2->d_name, ".") == 0 || strcmp(entry2->d_name, "..") == 0) continue;
+                char* path_rem = string_from_format("%s/%s", dir_tag, entry2->d_name);
+                if (path_rem) {
+                    // Intentamos borrar (directorio o archivo)
+                    if (unlink(path_rem) == 0) {
+                        log_debug(logger, "DELETE: eliminado residual %s", path_rem);
+                    } else {
+                        // si es dir, intentar rmdir
+                        rmdir(path_rem);
+                    }
+                    free(path_rem);
+                }
+            }
+            closedir(d2);
+            if (rmdir(dir_tag) != 0) {
+                log_warning(logger, "%d - DELETE: no se pudo eliminar directorio tag %s: %s", query_id, dir_tag, strerror(errno));
+            }
+        } else {
+            log_warning(logger, "%d - DELETE: no se pudo abrir directorio tag %s para limpieza: %s", query_id, dir_tag, strerror(errno));
+        }
     } else {
         log_info(logger, "## %d - Tag Eliminado %s:%s", query_id, nombre_archivo, nombre_tag);
     }
 
+    // Liberar metadata en memoria ya se hizo; respondemos OK
     free(dir_tag);
     free(path_meta);
+    list_destroy_and_destroy_elements(args, free);
 
     int resultado_ok = LISTO_OK;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
-
-    list_destroy_and_destroy_elements(args, free);
 }
 
 // HANDSHAKE_STORAGE
