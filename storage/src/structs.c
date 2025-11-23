@@ -233,7 +233,7 @@ void agregar_worker(char* worker_id, int socket_fd) {
 
     pthread_mutex_unlock(&mutex_workers);
 
-    log_info(logger, "##Se conecta el Worker %d Cantidad de Workers: %d", worker_id, total_workers);
+    log_info(logger, "##Se conecta el Worker %s Cantidad de Workers: %d", worker_id, total_workers);
 }
 
 void quitar_worker_por_socket(int socket_fd) {
