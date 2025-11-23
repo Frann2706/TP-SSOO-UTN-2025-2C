@@ -190,12 +190,28 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
     enviar_paquete(paquete, socket_storage);
     eliminar_paquete(paquete);
 
-    // Recibir datos
-    int size;
-    void* datos = recibir_buffer(&size, socket_storage);
-    if (!datos || size <= 0) {
+     // 2) Recibir código de operación de respuesta
+    int cod_op = recibir_operacion(socket_storage, logger);
+    if (cod_op != LISTO_OK) {
+        log_error(logger, "Error al recibir pagina %d de %s:%s (cod_op=%d)", 
+                  nro_pagina, file, tag, cod_op);
         return NULL;
     }
+
+    // 3) Recibir el paquete con el bloque
+    t_list* valores = recibir_paquete(socket_storage);
+    if (!valores || list_size(valores) < 1) {
+        if (valores) list_destroy_and_destroy_elements(valores, free);
+        log_error(logger, "Respuesta vacía al pedir página %d de %s:%s", nro_pagina, file, tag);
+        return NULL;
+    }
+
+    // El bloque viene como ÚNICO ítem del paquete
+    char* datos = (char*) list_get(valores, 0);
+    int size = tam_marco;    // = block_size, por el handshake
+
+    // ---------- A partir de acá, tu lógica de marcos tal cual ----------
+
 
     // Crear página si no existe
     if (!pagina) {
