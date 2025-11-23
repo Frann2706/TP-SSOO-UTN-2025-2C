@@ -252,7 +252,7 @@ void quitar_worker_por_socket(int socket_fd) {
     int total_restante = (total_workers > 0) ? total_workers - 1 : 0;
 
     // Logueamos ANTES de liberar la estructura (para usar w->id)
-    log_info(logger, "##Se desconecta el Worker %d Cantidad de Workers: %d", w->id, total_restante);
+    log_info(logger, "##Se desconecta el Worker %s Cantidad de Workers: %d", w->id, total_restante);
 
     dictionary_remove_and_destroy(diccionario_workers, key_socket, free_worker);
     total_workers = total_restante;

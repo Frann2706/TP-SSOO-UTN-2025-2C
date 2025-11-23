@@ -1084,79 +1084,34 @@ void agregar_hash_a_indice(const char* hash, int nro_bloque_fisico, t_log* logge
 int blocks_hash_index_remove_entry_for_block(const char* punto_montaje, int nro_bloque, t_log* logger) {
     if (!punto_montaje) return -1;
 
+    // Ruta al índice de hashes
     char* path = string_from_format("%s%s", punto_montaje, BLOCKS_INDEX_FILENAME);
     if (!path) return -1;
 
-    /* Abrir original para lectura */
     FILE* f_in = fopen(path, "r");
     if (!f_in) {
+        // Si no existe el archivo, no hay nada que borrar
         log_warning(logger, "blocks_hash_index_remove_entry_for_block: no existe %s (continuando)", path);
         free(path);
         return 0;
     }
 
-    /* Abrir fd para locking (usamos fcntl para portabilidad en vez de flock) */
-    int fd_lock = open(path, O_RDONLY);
-    if (fd_lock == -1) {
-        log_warning(logger, "blocks_hash_index_remove_entry_for_block: no se pudo open(path) para lock %s : %s", path, strerror(errno));
-        /* continuamos sin lock (posible carrera) */
-    } else {
-        struct flock fl;
-        memset(&fl, 0, sizeof(fl));
-        fl.l_type = F_WRLCK;    /* lock exclusivo de escritura */
-        fl.l_whence = SEEK_SET;
-        fl.l_start = 0;
-        fl.l_len = 0;           /* lock sobre todo el archivo */
-
-        if (fcntl(fd_lock, F_SETLKW, &fl) == -1) {
-            log_warning(logger, "blocks_hash_index_remove_entry_for_block: fcntl(F_SETLKW) falló para %s : %s", path, strerror(errno));
-            /* continuamos aún si falla el lock */
-        }
-    }
-
-    /* Crear plantilla para mkstemp */
-    char* tmp_template = string_from_format("%s%s%sXXXXXX", punto_montaje, BLOCKS_INDEX_FILENAME, TMP_SUFFIX);
-    if (!tmp_template) {
-        log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo string_from_format para tmp_template");
-        if (fd_lock != -1) { /* intentar desbloquear si abrimos fd_lock */
-            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
-            fcntl(fd_lock, F_SETLK, &fl_unlock);
-            close(fd_lock);
-        }
+    // Archivo temporal
+    char* tmp_path = string_from_format("%s%s%s", punto_montaje, BLOCKS_INDEX_FILENAME, TMP_SUFFIX);
+    if (!tmp_path) {
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo string_from_format tmp_path");
         fclose(f_in);
         free(path);
         return -1;
     }
 
-    int tmp_fd = mkstemp(tmp_template);
-    if (tmp_fd == -1) {
-        log_error(logger, "blocks_hash_index_remove_entry_for_block: mkstemp fallo para plantilla %s : %s", tmp_template, strerror(errno));
-        if (fd_lock != -1) {
-            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
-            fcntl(fd_lock, F_SETLK, &fl_unlock);
-            close(fd_lock);
-        }
-        fclose(f_in);
-        free(path); free(tmp_template);
-        return -1;
-    }
-
-    /* Ajustar permisos si se desea (opcional) */
-    if (fchmod(tmp_fd, 0644) != 0) {
-        log_warning(logger, "blocks_hash_index_remove_entry_for_block: fchmod falló en tmp: %s", strerror(errno));
-    }
-
-    FILE* f_out = fdopen(tmp_fd, "w");
+    FILE* f_out = fopen(tmp_path, "w");
     if (!f_out) {
-        log_error(logger, "blocks_hash_index_remove_entry_for_block: fdopen fallo para tmp_fd %d : %s", tmp_fd, strerror(errno));
-        close(tmp_fd);
-        if (fd_lock != -1) {
-            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
-            fcntl(fd_lock, F_SETLK, &fl_unlock);
-            close(fd_lock);
-        }
+        log_error(logger, "blocks_hash_index_remove_entry_for_block: no pude abrir tmp %s : %s",
+                  tmp_path, strerror(errno));
         fclose(f_in);
-        free(path); free(tmp_template);
+        free(path);
+        free(tmp_path);
         return -1;
     }
 
@@ -1169,120 +1124,94 @@ int blocks_hash_index_remove_entry_for_block(const char* punto_montaje, int nro_
     int removed = 0;
 
     while ((read = getline(&line, &len, f_in)) != -1) {
-        if (read > 0 && line[read - 1] == '\n') line[read - 1] = '\0';
+        // Sacar el '\n'
+        if (read > 0 && line[read - 1] == '\n') {
+            line[read - 1] = '\0';
+        }
 
-        
-        char* lcopy = strdup(line);    // 1. Hacemos una copia de la línea
-        string_trim_right(lcopy);      // 2. Le sacamos los espacios/newlines de la derecha
-        string_trim_left(lcopy);       // 3. Le sacamos los espacios de la izquierda 
-        if (!lcopy) {
-            log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo al alocar lcopy");
+        // Trim left (espacios/tabs)
+        char* start = line;
+        while (*start == ' ' || *start == '\t' || *start == '\r') {
+            start++;
+        }
+
+        // Si queda vacío, seguimos
+        if (*start == '\0') {
             continue;
         }
 
-        if (strlen(lcopy) == 0) {
-            free(lcopy);
-            continue;
+        // Trim right (espacios/tabs)
+        char* end = start + strlen(start);
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) {
+            end--;
         }
+        *end = '\0';
 
-        size_t l = strlen(lcopy);
+        // ¿Termina en "=blockNNNN"?
+        size_t l = strlen(start);
         size_t s = strlen(target_suffix);
-        if (l >= s && strcmp(lcopy + l - s, target_suffix) == 0) {
+
+        if (l >= s && strcmp(start + l - s, target_suffix) == 0) {
+            // Esta línea corresponde al bloque que queremos borrar
             removed = 1;
-            log_info(logger, "blocks_hash_index: eliminando entrada %s", lcopy);
-            free(lcopy);
-            continue;
+            log_info(logger, "blocks_hash_index: eliminando entrada %s", start);
+            continue; // NO la escribimos al tmp
         }
 
-        if (fprintf(f_out, "%s\n", lcopy) < 0) {
-            log_error(logger, "blocks_hash_index_remove_entry_for_block: fallo al escribir temporal %s: %s", tmp_template, strerror(errno));
-            /* continuamos intentando finalizar */
+        // Mantener la línea
+        if (fprintf(f_out, "%s\n", start) < 0) {
+            log_error(logger,
+                      "blocks_hash_index_remove_entry_for_block: fallo al escribir tmp %s : %s",
+                      tmp_path, strerror(errno));
+            // seguimos igual, pero lo registramos
         }
-
-        free(lcopy);
     }
 
     free(line);
-    line = NULL;
-
-    /* Asegurar persistencia del tmp */
-    if (fflush(f_out) != 0) {
-        log_error(logger, "blocks_hash_index_remove_entry_for_block: fflush falló en %s : %s", tmp_template, strerror(errno));
-    }
-    int fd_out = fileno(f_out);
-    if (fd_out == -1) {
-        log_error(logger, "blocks_hash_index_remove_entry_for_block: fileno fallo en %s", tmp_template);
-    } else {
-        if (fsync(fd_out) != 0) {
-            log_error(logger, "blocks_hash_index_remove_entry_for_block: fsync falló en %s : %s", tmp_template, strerror(errno));
-        }
-    }
-
     fclose(f_in);
+
+    if (fflush(f_out) != 0) {
+        log_warning(logger, "blocks_hash_index_remove_entry_for_block: fflush fallo en %s : %s",
+                    tmp_path, strerror(errno));
+    }
+    if (fsync(fileno(f_out)) != 0) {
+        log_warning(logger, "blocks_hash_index_remove_entry_for_block: fsync fallo en %s : %s",
+                    tmp_path, strerror(errno));
+    }
     fclose(f_out);
 
     if (!removed) {
-        if (remove(tmp_template) != 0) {
-            log_warning(logger, "blocks_hash_index_remove_entry_for_block: no se pudo eliminar temporal %s: %s", tmp_template, strerror(errno));
+        // No había entradas para ese bloque, borramos el tmp y listo
+        if (remove(tmp_path) != 0) {
+            log_warning(logger,
+                        "blocks_hash_index_remove_entry_for_block: no se pudo eliminar tmp %s : %s",
+                        tmp_path, strerror(errno));
         } else {
-            log_debug(logger, "blocks_hash_index_remove_entry_for_block: no se encontraron entradas para block %d (tmp eliminado)", nro_bloque);
+            log_debug(logger,
+                      "blocks_hash_index_remove_entry_for_block: no se encontraron entradas para block %d (tmp eliminado)",
+                      nro_bloque);
         }
-        if (fd_lock != -1) {
-            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
-            fcntl(fd_lock, F_SETLK, &fl_unlock);
-            close(fd_lock);
-        }
-        free(path); free(tmp_template);
+        free(path);
+        free(tmp_path);
         return 0;
     }
 
-    /* rename atómico */
-    if (rename(tmp_template, path) != 0) {
-        log_error(logger, "blocks_hash_index_remove_entry_for_block: rename fail %s -> %s : %s", tmp_template, path, strerror(errno));
-        remove(tmp_template);
-        if (fd_lock != -1) {
-            struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
-            fcntl(fd_lock, F_SETLK, &fl_unlock);
-            close(fd_lock);
-        }
-        free(path); free(tmp_template);
+    // Reemplazar el archivo original por el tmp
+    if (rename(tmp_path, path) != 0) {
+        log_error(logger,
+                  "blocks_hash_index_remove_entry_for_block: rename fallo %s -> %s : %s",
+                  tmp_path, path, strerror(errno));
+        remove(tmp_path);
+        free(path);
+        free(tmp_path);
         return -1;
     }
 
-    /* fsync del directorio para asegurar persistencia del rename */
-    {
-        char* dirpath = strdup(path);
-        char* slash = strrchr(dirpath, '/');
-        if (slash) *slash = '\0';
-        else { free(dirpath); dirpath = strdup("."); }
-
-        DIR* d = opendir(dirpath);
-        if (d != NULL) {
-            int dfd = dirfd(d);
-            if (dfd != -1) {
-                if (fsync(dfd) != 0) {
-                    log_warning(logger, "blocks_hash_index_remove_entry_for_block: fsync(dir) falló en %s: %s", dirpath, strerror(errno));
-                }
-            } else {
-                log_warning(logger, "blocks_hash_index_remove_entry_for_block: dirfd() falló para %s: %s", dirpath, strerror(errno));
-            }
-            closedir(d);
-        } else {
-            log_warning(logger, "blocks_hash_index_remove_entry_for_block: No se pudo abrir directorio %s: %s", dirpath, strerror(errno));
-        }
-        free(dirpath);
-    }
-
-    /* liberar lock (unlock con fcntl) */
-    if (fd_lock != -1) {
-        struct flock fl_unlock = { .l_type = F_UNLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 0 };
-        fcntl(fd_lock, F_SETLK, &fl_unlock);
-        close(fd_lock);
-    }
-
     free(path);
-    free(tmp_template);
+    free(tmp_path);
 
-    log_info(logger, "blocks_hash_index_remove_entry_for_block: entrada(s) removida(s) para block %d", nro_bloque);
+    log_info(logger,
+             "blocks_hash_index_remove_entry_for_block: entrada(s) removida(s) para block %d",
+             nro_bloque);
     return 0;
 }

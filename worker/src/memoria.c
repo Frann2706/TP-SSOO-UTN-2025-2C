@@ -334,7 +334,7 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
     }
 
     // Enviar paquete  a Master
-    //enviar_paquete(paquete, socket_master);
+    enviar_paquete(paquete, socket_master);
     eliminar_paquete(paquete);
 }
 
