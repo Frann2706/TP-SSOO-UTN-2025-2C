@@ -176,7 +176,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
     if (pagina && pagina->presente) {
         return pagina;
     }
-
+    log_info(logger, "el query %d pide pagina %d ", qid, nro_pagina);
     // Crear paquete PEDIR PAGINA/BLOQUE
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_PEDIR_PAGINA; // definir en op_code.h

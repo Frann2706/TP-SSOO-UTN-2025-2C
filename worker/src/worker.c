@@ -526,7 +526,7 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
         char* nombre_archivo = inicio_filetag;
         char* nombre_tag     = posicion_dos_puntos + 1;
 
-        // TODO: memoria_flush(nombre_archivo, nombre_tag, query_id);
+        memoria_flush(nombre_archivo, nombre_tag, query_id);
 
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, opcode);
         (void)guarda_fin1;
@@ -617,12 +617,14 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
 
 void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){
     int tamanio = (int)strlen(contenido);
+    log_info(logger, "el query %d escribó ", query_id);
     escribir_bytes(nombre_archivo, nombre_tag, base_direccion, (void*)contenido, tamanio, logger, query_id);
 }
 
 void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido){
     (void)buffer_leido; // no lo usamos en la variante que responde al Master
     if (tamanio_lectura <= 0) return;
+    log_info(logger, "el query %d leyó ", query_id);
     leer_bytes_y_enviar(nombre_archivo, nombre_tag, base_direccion, tamanio_lectura, socket_master, logger, query_id);
 }
 
