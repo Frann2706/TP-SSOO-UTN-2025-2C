@@ -61,7 +61,6 @@ void* master_escuchar(void* args){
                 break;
             }
 
-
             case DESALOJO:{                
                 log_info(logger, "desalojandin ando");
                 
