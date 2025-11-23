@@ -51,7 +51,7 @@ int main(int argc, char* argv[]) {
 
     char log_filename[256];
     sprintf(log_filename, "worker_%s.log", id);
-    logger = iniciar_logger(log_filename, "CPU", LOG_LEVEL_INFO);
+    logger = iniciar_logger(log_filename, "WORKER", LOG_LEVEL_INFO);
 
     /*
     char* DEFAULT_CONFIG_DIR  = "./configsWORKER/";

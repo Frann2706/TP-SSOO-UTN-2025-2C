@@ -500,5 +500,15 @@ void escribir_pagina_en_storage(t_pagina* pagina, int query_id) {
     enviar_paquete(paquete, socket_storage);
     
     eliminar_paquete(paquete);
+
+    int cod_op = recibir_operacion(socket_storage, logger);
+
+    if(cod_op != LISTO_OK){
+        log_error(logger, "WTF QUE MANDASTE AMIGO");
+        exit(EXIT_FAILURE);
+    } else {
+        log_debug(logger, "god");
+    }
+
 }
 
