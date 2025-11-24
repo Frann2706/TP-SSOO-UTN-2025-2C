@@ -34,6 +34,7 @@ extern t_query query;
 
 void* thread_interpreter(void* arg){
     while (1){
+        log_info(logger, "dale wacho, cuanto falta?");
         sem_wait(&sem_execute);
 
         // Copiamos los datos de la query de forma atómica
@@ -153,7 +154,6 @@ void* thread_interpreter(void* arg){
                 eliminar_paquete(paquete);
 
                 free(path);   // <<-- agregar
-                break;
             }
 
             pc_inicial++;

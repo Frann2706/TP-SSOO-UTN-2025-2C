@@ -54,7 +54,7 @@ int main(int argc, char* argv[]) {
     logger = iniciar_logger(log_filename, "WORKER", LOG_LEVEL_INFO);
 
     /*
-    char* DEFAULT_CONFIG_DIR  = "./configsWORKER/";
+    char* DEFAULT_CONFIG_DIR  = "./configsWORKER/ConfigWorker";
     char ruta_completa[256];
     snprintf(ruta_completa, sizeof(ruta_completa), "%s%s", DEFAULT_CONFIG_DIR, config_path);
     */

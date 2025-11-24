@@ -31,7 +31,8 @@ extern pthread_mutex_t mutex_query;
 void* master_escuchar(void* args){
 
     while (1){
-    
+        log_info(logger, "Esperandin");
+        
         int cod_op = recibir_operacion(socket_master, logger);
 
         switch (cod_op){
