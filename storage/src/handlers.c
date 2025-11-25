@@ -81,7 +81,7 @@ void handle_create(int socket_cliente, t_log* logger) {
     if (fchk) {
         fclose(fchk);
         log_error(logger, "%d - CREATE rechazado: ya existe %s", query_id, path);
-        int res = WTF_ERROR; // LISTO_ERR
+        int res = ERROR_FILE_PREEXISTENTE; // LISTO_ERR
         send(socket_cliente, &res, sizeof(int), 0);
         free(path);
         list_destroy_and_destroy_elements(valores, free);
@@ -179,7 +179,7 @@ void handle_truncate(int socket_cliente, t_log* logger) {
         log_error(logger, "%d - Error: File / Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
-        send(socket_cliente, &(int){0}, sizeof(int), 0); // FILE_INEXISTENTE
+        send(socket_cliente, &(int){ERROR_FILE_INEXISTENTE}, sizeof(int), 0); // FILE_INEXISTENTE
         return;
     }
 
@@ -192,7 +192,7 @@ void handle_truncate(int socket_cliente, t_log* logger) {
         t_file_tag_metadata_destroy(meta);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
-        send(socket_cliente, &(int){0}, sizeof(int), 0); // ESCRITURA_NO_PERMITIDA
+        send(socket_cliente, &(int){ERROR_ESCRITURA_NO_PERMITIDA}, sizeof(int), 0); // ESCRITURA_NO_PERMITIDA
         return;
     }
 
@@ -287,12 +287,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
         fclose(fchk);
         log_error(logger, "handle_tag: destino ya existe (%s)", path_dst);
 
-        t_paquete* err = malloc(sizeof(t_paquete));
-        err->codigo_operacion = WTF_ERROR;
-        crear_buffer(err);
-        enviar_paquete(err, socket_cliente);
-        eliminar_paquete(err);
-
+        send(socket_cliente, &(int){ERROR_FILE_PREEXISTENTE}, sizeof(int), 0); // ESCRITURA_NO_PERMITIDA
         free(path_src);
         free(path_dst);
         list_destroy_and_destroy_elements(valores, free);
@@ -494,7 +489,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
         log_error(logger, "Error READ_BLOCK: File / Tag inexistente: %s:%s", nombre_archivo, nombre_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
-        int err = WTF_ERROR;
+        int err = ERROR_FILE_INEXISTENTE;
         send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
@@ -507,7 +502,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
         log_error(logger, "Error READ_BLOCK: Lectura fuera de límite. Bloque %d solicitado, archivo tiene %u bloques (%s:%s).", nro_bloque_logico, meta->block_count, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
         list_destroy_and_destroy_elements(valores, free);
-        int err = WTF_ERROR;
+        int err = ERROR_FUERA_DE_LIMITE;
         send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
@@ -566,14 +561,13 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
 
 
 void handle_write_block(int socket_cliente, t_log* logger) {
-    usleep(retardo_operacion * 1000); 
-
+    usleep(retardo_operacion * 1000);
+    
     int resultado = WTF_ERROR;
     t_file_tag_metadata* meta = NULL;
     char* path_meta = NULL;
 
     t_list* valores = recibir_paquete(socket_cliente);
-
     // Esperamos: file, tag, nro_bloque_logico, contenido, query_id
     if (!valores || list_size(valores) != 5) { 
         if (valores) list_destroy_and_destroy_elements(valores, free);
@@ -587,11 +581,9 @@ void handle_write_block(int socket_cliente, t_log* logger) {
     char* contenido        = (char*) list_get(valores, 3);
     int   query_id         = *((int*)  list_get(valores, 4));
 
-    // Armar path de metadata
     path_meta = path_metadata(nombre_archivo, nombre_tag);
     if (!path_meta) {
-        log_error(logger, "## %d - WRITE_BLOCK: sin memoria para path metadata de %s:%s",
-                  query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "## %d - WRITE_BLOCK: sin memoria para path metadata", query_id);
         list_destroy_and_destroy_elements(valores, free);
         send(socket_cliente, &resultado, sizeof(int), 0);
         return;
@@ -599,80 +591,66 @@ void handle_write_block(int socket_cliente, t_log* logger) {
 
     // 1) Verificar existencia del File:Tag
     if (access(path_meta, F_OK) == -1) {
-        log_error(logger, "## %d - Error: File / Tag inexistente: %s:%s",
-                  query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "## %d - Error: File / Tag inexistente: %s:%s", query_id, nombre_archivo, nombre_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
+        resultado = ERROR_FILE_INEXISTENTE;
         send(socket_cliente, &resultado, sizeof(int), 0);
         return;
     }
 
     // 2) Crear y cargar metadata
     meta = t_file_tag_metadata_create(nombre_archivo, nombre_tag);
-    if (!meta) {
-        log_error(logger, "## %d - WRITE_BLOCK: sin memoria para metadata de %s:%s",
-                  query_id, nombre_archivo, nombre_tag);
-        free(path_meta);
-        list_destroy_and_destroy_elements(valores, free);
-        send(socket_cliente, &resultado, sizeof(int), 0);
-        return;
-    }
-
-    // Esta función ya usa mutex_metadata adentro
     t_file_tag_metadata_load(path_meta, meta);
 
     // 3) Validar estado (no COMMITED)
     if (meta->state == COMMITED) {
-        log_error(logger, "## %d - Error: Escritura no permitida. %s:%s está COMMITED.",
-                  query_id, nombre_archivo, nombre_tag);
+        log_error(logger, "## %d - Error: Escritura no permitida. %s:%s está COMMITED.", query_id, nombre_archivo, nombre_tag);
         t_file_tag_metadata_destroy(meta);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
+        resultado = ERROR_ESCRITURA_NO_PERMITIDA;
         send(socket_cliente, &resultado, sizeof(int), 0);
         return;
     }
 
     // 4) Validar índice de bloque lógico
     if (nro_bloque_logico < 0 || (uint32_t)nro_bloque_logico >= meta->block_count) {
-        log_error(logger,
-                  "## %d - Error: Escritura fuera de límite. Bloque lógico %d no asignado (block_count=%u)",
-                  query_id, nro_bloque_logico, meta->block_count);
+        log_error(logger, "## %d - Error: Escritura fuera de límite. Bloque %d no asignado", query_id, nro_bloque_logico);
         t_file_tag_metadata_destroy(meta);
         free(path_meta);
         list_destroy_and_destroy_elements(valores, free);
+        resultado = ERROR_FUERA_DE_LIMITE;
         send(socket_cliente, &resultado, sizeof(int), 0);
         return;
     }
 
-    // 5) Hacer WRITE con posible Copy-On-Write
-    int rc = write_block_file_tag(nombre_archivo, nombre_tag,nro_bloque_logico,
-        block_size,      // tamaño de escritura = tamaño de bloque
-        contenido, meta, query_id);
+    // 5) Ejecutar WRITE (directo o CoW)
+    int rc = write_block_file_tag(nombre_archivo, nombre_tag, nro_bloque_logico, block_size, contenido, meta, query_id);
 
     if (rc == 0) {
-        // meta->block_numbers puede haber cambiado si hubo CoW
+        // Guardar cambios en metadata (si hubo CoW)
         t_file_tag_metadata_save(path_meta, meta);
         resultado = LISTO_OK;
-
-        log_info(logger,
-                 "## %d - WRITE_BLOCK OK %s:%s - Bloque Lógico: %d",
-                 query_id, nombre_archivo, nombre_tag, nro_bloque_logico);
+        // El log de éxito "Bloque Lógico Escrito" ya se hace dentro de write_block_file_tag según consigna
+    } else if (rc == ERROR_ESPACIO_INSUFICIENTE) {
+        resultado = ERROR_ESPACIO_INSUFICIENTE;
+        log_error(logger, "## %d - Error: Espacio insuficiente en WRITE_BLOCK", query_id);
+    } else if (rc == ERROR_FUERA_DE_LIMITE) {
+        resultado = ERROR_FUERA_DE_LIMITE;
+    } else if (rc == ERROR_ESCRITURA_NO_PERMITIDA) {
+        resultado = ERROR_ESCRITURA_NO_PERMITIDA;
     } else {
         resultado = WTF_ERROR;
-        log_error(logger,
-                  "## %d - Error en WRITE_BLOCK sobre %s:%s Bloque Lógico %d (rc=%d)",
-                  query_id, nombre_archivo, nombre_tag, nro_bloque_logico, rc);
+        log_error(logger, "## %d - Error genérico en WRITE_BLOCK (rc=%d)", query_id, rc);
     }
 
-    // Limpieza
     t_file_tag_metadata_destroy(meta);
     free(path_meta);
     list_destroy_and_destroy_elements(valores, free);
-
-    // Respuesta final al Worker
+    
     send(socket_cliente, &resultado, sizeof(int), 0);
 }
-
 
 
 // DELETE
@@ -732,7 +710,7 @@ void handle_delete(int socket_cliente, t_log* logger) {
         free(dir_tag);
         free(path_meta);
         list_destroy_and_destroy_elements(args, free);
-        int err = WTF_ERROR;
+        int err = ERROR_FILE_INEXISTENTE;
         send(socket_cliente, &err, sizeof(int), 0);
         return;
     }

@@ -49,6 +49,14 @@ typedef enum {
     // ok
     LISTO_OK,
 
+    // errores en storage
+
+    ERROR_FILE_INEXISTENTE,
+    ERROR_FILE_PREEXISTENTE,
+    ERROR_ESCRITURA_NO_PERMITIDA,
+    ERROR_FUERA_DE_LIMITE,
+    ERROR_ESPACIO_INSUFICIENTE
+
     
 } op_code;
 
