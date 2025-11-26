@@ -463,15 +463,17 @@ void* atender_cliente(void* arg) {
                 break;
             }
 
-            // ACA LLEGA SI HAY UN ERROR AAAAAAAA (queda qid + pc)
+            // ACA LLEGA SI HAY UN ERROR IRRECUPERABLE (File no existe, sin espacio, etc.)
             case WTF_ERROR: {
                 // Worker -> Master: [ qid(int), pc(int) ]
                 t_list* items = recibir_paquete(sock);
+                
+                // Validación básica del paquete
                 if (!items || list_size(items) < 2) {
                     if (items) list_destroy_and_destroy_elements(items, free);
-                    log_error(logger, "WTF_ERROR invalido desde worker %d", sock);
+                    log_error(logger, "WTF_ERROR inválido desde worker %d", sock);
 
-                        // igual marcamos el worker libre para no quedar colgados
+                    // Aún si es inválido, liberamos al worker para que no quede bloqueado
                     pthread_mutex_lock(&mutex_workers);
                     if (g_workers) {
                         for (int i = 0; i < list_size(g_workers); ++i) {
@@ -491,22 +493,48 @@ void* atender_cliente(void* arg) {
                 int* pqid = list_get(items, 0);
                 int* ppc  = list_get(items, 1);
                 int qid = pqid ? *pqid : -1;
-                int pc  = ppc  ? *ppc  : 0;
+                // int pc  = ppc  ? *ppc  : 0; // El PC ya no importa tanto porque se muere, pero sirve para log
 
-                // 1) obtener la query por qid y actualizar PC (NO se libera ni finaliza)
+                // 1) Obtener la query (para saber a qué QC avisarle)
                 t_qc_query* q = buscar_qc_por_id(qid);
-                if (q) q->pc = pc;
-                else   log_warning(logger, "WTF_ERROR: qid=%d no encontrado; no se reencola", qid);
 
-                // 2) sacar el entry de ejecución worker->query (el worker deja de ejecutar)
+                // 2) Eliminar la entrada de ejecución worker->query
                 pthread_mutex_lock(&mutex_qc_inbox);
                 if (g_exec_by_worker) {
                     char kexec[32]; snprintf(kexec, sizeof kexec, "%d", sock);
-                    dictionary_remove(g_exec_by_worker, kexec); // no libera q
+                    dictionary_remove(g_exec_by_worker, kexec); // solo saca la referencia
                 }
                 pthread_mutex_unlock(&mutex_qc_inbox);
 
-                // 3) marcar el worker como libre y habilitar al planificador
+                // 3) Notificar al Query Control que hubo un ERROR FATAL
+                if (q && q->qc_sock > 0) {
+                    // Usamos FIN_ERROR 
+                    // Lo importante es que el QC sepa que tiene que dejar de esperar.
+                    t_paquete *p = malloc(sizeof *p);
+                    p->codigo_operacion = FIN_ERROR; // 
+                    p->buffer = malloc(sizeof *p->buffer);
+                    p->buffer->size = 0;
+                    p->buffer->stream = NULL;
+
+                    int total = p->buffer->size + 2*sizeof(int);
+                    void *ser = serializar_paquete(p, total);
+
+                    // Envío robusto
+                    size_t off = 0;
+                    while (off < (size_t)total) {
+                        ssize_t s = send(q->qc_sock, (char*)ser + off, (size_t)total - off, 0);
+                        if (s <= 0) break;
+                        off += (size_t)s;
+                    }
+
+                    free(ser);
+                    eliminar_paquete(p);
+                    log_error(logger, "## Query %d finalizada por ERROR en Worker %d. Notificado al QC.", qid, sock);
+                } else {
+                    log_warning(logger, "WTF_ERROR en QID %d pero no se encontró QC activo.", qid);
+                }
+
+                // 4) Marcar el Worker como libre
                 pthread_mutex_lock(&mutex_workers);
                 if (g_workers) {
                     for (int i = 0; i < list_size(g_workers); ++i) {
@@ -518,16 +546,22 @@ void* atender_cliente(void* arg) {
                     }
                 }
                 pthread_mutex_unlock(&mutex_workers);
+                
+                // 5) Avisar al planificador (se libera un recurso)
                 sem_post(&sem_worker_libre);
                 sem_post(&sem_query_ready);
 
-                // 4) re-encolar la query en READY (NO se toca g_qc_by_sock)
+                // 6) ELIMINAR LA QUERY (En vez de reencolarla) -> EXIT
                 if (q) {
-                    pthread_mutex_lock(&mutex_ready);
-                    list_add(g_ready, q);
-                    pthread_mutex_unlock(&mutex_ready);
-                    sem_post(&sem_query_ready);
-                    log_info(logger, "## WTF_ERROR: qid=%d reencolada en READY con pc=%d", qid, pc);
+                    pthread_mutex_lock(&mutex_qc_inbox);
+                    char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
+                    t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
+                    pthread_mutex_unlock(&mutex_qc_inbox);
+                    
+                    if (gone) {
+                        free(gone->path);
+                        free(gone);
+                    }
                 }
 
                 list_destroy_and_destroy_elements(items, free);

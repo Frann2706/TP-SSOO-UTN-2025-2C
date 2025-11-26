@@ -44,7 +44,9 @@ int main(int argc, char* argv[]) {
                 break;
             }
             case FIN_ERROR:{
-                
+
+                log_info(logger,"## Query Finalizada - ERROR");
+                break;
             }
 
             case OP_QC_RECIBE_LECTURA:{
