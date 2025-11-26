@@ -27,20 +27,20 @@ t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* log
 
 int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc);
 
-void storage_create(char* nombre_archivo, char* nombre_tag, int query_id);
-void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id);
-void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id);
-void memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido);
-void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, int query_id);
-void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id);
-void memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id);
-void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id);
+int storage_create(char* nombre_archivo, char* nombre_tag, int query_id);
+int storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio, int query_id);
+int memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id);
+int memoria_read(char* nombre_archivo, char* nombre_tag, int base_direccion, int tamanio_lectura, int query_id, char* buffer_leido);
+int storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, int query_id);
+int storage_commit(char* nombre_archivo, char* nombre_tag, int query_id);
+int memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id);
+int storage_delete(char* nombre_archivo, char* nombre_tag, int query_id);
 
 void free_query_data(t_query_data* query);
 
 
-void flush_lista_paginas(t_list* lista, int qid);
-void memoria_flush_todos(int query_id);
+int flush_lista_paginas(t_list* lista, int qid);
+int memoria_flush_todos(int query_id);
 
 //Manejos de errores storage
 void manejar_error_storage(int cod_op, int query_id, char* file, char* tag, t_log* logger);

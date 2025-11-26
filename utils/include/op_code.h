@@ -7,7 +7,7 @@ typedef enum {
     HANDSHAKE_MASTER,
     HANDSHAKE_STORAGE,
     HANDSHAKE_WORKER,
-    WTF_ERROR,
+    WTF_ERROR, // este hay q borrarlo :(
 
     // MASTER -> WORKER
     EJECUTAR_QUERY, // EJECUTAR QUERY + datos query

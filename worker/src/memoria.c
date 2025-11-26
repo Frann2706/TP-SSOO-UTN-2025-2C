@@ -163,7 +163,8 @@ void liberar_memoria(void) {
 
 //Busca una pagina en memoria y si no esta la pide en storage
 // En caso de no haber lugar ejecuta reemplzar pagina
-t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
+t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid, int* error_code) {
+    *error_code = LISTO_OK;
 
     int marco_destino = -1;
     t_pagina* victima = NULL;
@@ -193,8 +194,8 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
     // 2) Recibir código de operación de respuesta
     int cod_op = recibir_operacion(socket_storage, logger);
     if (cod_op != LISTO_OK) {
-        log_error(logger, "Error al recibir pagina %d de %s:%s (cod_op=%d)", 
-                  nro_pagina, file, tag, cod_op);
+        // Falló la lectura (ej: archivo no existe, fuera de limite)
+        *error_code = cod_op;
         return NULL;
     }
 
@@ -227,13 +228,14 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
         int marco_victima = reemplazar_pagina(); // Devuelve la victima (numero marco)
         
         if (marco_victima != -1) {
-
              victima = tabla_marcos[marco_victima]; 
              marco_destino = marco_victima;
         } else {
             // Fallo en reemplazo
             pthread_mutex_unlock(&mutex_marcos);
             free(datos);
+
+            *error_code = FIN_ERROR;
             return NULL; 
         }
     }
@@ -243,7 +245,14 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
         
         pthread_mutex_unlock(&mutex_marcos); // Libero marcos durante la escritura en storage
         
-        escribir_pagina_en_storage(victima, qid); 
+        int rta = escribir_pagina_en_storage(victima, qid); 
+
+        if(rta != LISTO_OK){
+            *error_code = rta;
+            free(datos);
+            list_destroy_and_destroy_elements(valores, free);
+            return NULL;
+        }
 
         pthread_mutex_lock(&mutex_marcos); 
         victima->modificada = false; // Ya se escribió, limpia el bit
@@ -279,7 +288,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid) {
 
 
 // LEctura completa y enviar resultados 
-void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger, int query_id) {
+int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int socket_master, t_log* logger, int query_id) {
     // 1. Buffer temporal para juntar todas las partes
     char* buffer_completo = malloc(tamanio);
     int bytes_leidos_total = 0;
@@ -289,8 +298,9 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
         int dir_actual = dir_base + bytes_leidos_total;
         int nro_pagina = dir_actual / tam_marco;
         int offset = dir_actual % tam_marco;
+        int error_code = LISTO_OK;
 
-        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id);
+        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id, &error_code);
         if (!pagina) {
             log_error(logger, "No se pudo obtener página %d", nro_pagina);
             free(buffer_completo);
@@ -331,20 +341,22 @@ void leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int s
     enviar_paquete(paquete, socket_master);
     eliminar_paquete(paquete);
     free(buffer_completo);
+    return LISTO_OK;
     
     log_info(logger, "Envio lectura completa de %d bytes (QID %d)", tamanio, query_id);
 }
 
 // Escritura en memoria //
-void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger, int query_id) {
+int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, int tamanio, t_log* logger, int query_id) {
     int bytes_escritos = 0;
 
     while (bytes_escritos < tamanio) {
         int nro_pagina = direccion_logica / tam_marco;
         int desplazamiento = direccion_logica % tam_marco;
+        int error_code = LISTO_OK;
 
         // Traigo o pido la página a Storage si no está
-        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id);
+        t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id, &error_code);
         if (!pagina) {
             log_error(logger, "No se pudo obtener la página %d de %s:%s", nro_pagina, file, tag);
             return;
@@ -376,6 +388,7 @@ void escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, i
         bytes_escritos += bytes_a_escribir;
         direccion_logica += bytes_a_escribir;
     }
+    return LISTO_OK;
 }
 
 
@@ -479,7 +492,7 @@ reemplazar:; // nombre para salir del bucle
     return victima;
 }
 
-void escribir_pagina_en_storage(t_pagina* pagina, int query_id) {
+int escribir_pagina_en_storage(t_pagina* pagina, int query_id) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_WRITE_BLOCK;
     crear_buffer(paquete); 
@@ -507,11 +520,11 @@ void escribir_pagina_en_storage(t_pagina* pagina, int query_id) {
     int cod_op = recibir_operacion(socket_storage, logger);
 
     if(cod_op != LISTO_OK){
-        log_error(logger, "WTF QUE MANDASTE AMIGO");
-        exit(EXIT_FAILURE);
-    } else {
-        log_debug(logger, "god");
-    }
+        // Acá NO hacemos exit, devolvemos el error (ej: ESPACIO_INSUFICIENTE)
+        log_error(logger, "Fallo Write-Back en Storage. Error: %d", cod_op);
+        return cod_op;
+    } 
+    return LISTO_OK;
 
 }
 

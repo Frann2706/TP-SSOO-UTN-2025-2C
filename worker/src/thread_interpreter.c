@@ -97,20 +97,13 @@ void* thread_interpreter(void* arg){
 
                 log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
                 
-                t_paquete *p = malloc(sizeof(t_paquete));
-                p->codigo_operacion = DESALOJO_RESPUESTA_OK; // <- tu nuevo opcode
-                p->buffer = malloc(sizeof(t_buffer));
-                p->buffer->size = sizeof(int) * 2;
-                p->buffer->stream = malloc(p->buffer->size);
-                memcpy(p->buffer->stream, &qid, sizeof(int));
-                memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
-
-                int bytes = p->buffer->size + 2 * sizeof(int);
-                void *a_enviar = serializar_paquete(p, bytes);
-                send(socket_master, a_enviar, bytes, 0);
-
-                free(a_enviar);
-                eliminar_paquete(p);
+                t_paquete* paquete = malloc(sizeof(t_paquete));
+                paquete->codigo_operacion = DESALOJO_RESPUESTA_OK;
+                crear_buffer(paquete); 
+                cargar_int_buffer(paquete->buffer, qid);
+                cargar_int_buffer(paquete->buffer, pc_inicial);
+                enviar_paquete(paquete, socket_master);
+                eliminar_paquete(paquete);
 
                 log_info(logger, "DESALOJO PRE-EJECUCION");
 
@@ -123,19 +116,15 @@ void* thread_interpreter(void* arg){
 
             int wa_hapen = ejecutar_instruccion(qid, linea, logger, pc_inicial);
 
-            if (wa_hapen == -1){
+            if (wa_hapen != 1 && wa_hapen != 0){
                 // FIN_ERROR simple (si su protocolo espera qid+pc, usalo; si espera motivo, cambialo)
                 t_paquete *p = malloc(sizeof(t_paquete));
-                p->codigo_operacion = WTF_ERROR;
-                p->buffer = malloc(sizeof(t_buffer));
-                p->buffer->size = sizeof(int) * 2;
-                p->buffer->stream = malloc(p->buffer->size);
-                memcpy(p->buffer->stream, &qid, sizeof(int));
-                memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
-                int bytes = p->buffer->size + 2 * sizeof(int);
-                void *a_enviar = serializar_paquete(p, bytes);
-                send(socket_master, a_enviar, bytes, 0);
-                free(a_enviar); eliminar_paquete(p);
+                p->codigo_operacion = FIN_ERROR;
+                crear_buffer(p); 
+                cargar_int_buffer(p->buffer, qid);
+                cargar_int_buffer(p->buffer, wa_hapen);
+                enviar_paquete(p, socket_master);
+                eliminar_paquete(p);
 
                 free(path);   // <<-- liberar
                 break;
@@ -164,20 +153,13 @@ void* thread_interpreter(void* arg){
                 
                 log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
                 
-                t_paquete *p = malloc(sizeof(t_paquete));
-                p->codigo_operacion = DESALOJO_RESPUESTA_OK; // <- tu nuevo opcode
-                p->buffer = malloc(sizeof(t_buffer));
-                p->buffer->size = sizeof(int) * 2;
-                p->buffer->stream = malloc(p->buffer->size);
-                memcpy(p->buffer->stream, &qid, sizeof(int));
-                memcpy((char*)p->buffer->stream + sizeof(int), &pc_inicial, sizeof(int));
-
-                int bytes = p->buffer->size + 2 * sizeof(int);
-                void *a_enviar = serializar_paquete(p, bytes);
-                send(socket_master, a_enviar, bytes, 0);
-
-                free(a_enviar);
-                eliminar_paquete(p);
+                t_paquete* paquete = malloc(sizeof(t_paquete));
+                paquete->codigo_operacion = DESALOJO_RESPUESTA_OK;
+                crear_buffer(paquete); 
+                cargar_int_buffer(paquete->buffer, qid);
+                cargar_int_buffer(paquete->buffer, pc_inicial);
+                enviar_paquete(paquete, socket_master);
+                eliminar_paquete(paquete);
 
                 log_info(logger, "DESALOJO POST-EJECUCION");
 
