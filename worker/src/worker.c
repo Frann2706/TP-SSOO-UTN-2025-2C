@@ -572,22 +572,21 @@ int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int 
 void storage_create(char* nombre_archivo, char* nombre_tag, int query_id){
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_CREATE;
-    crear_buffer(paquete); // Inicializa el buffer dentro del paquete
+    crear_buffer(paquete); 
 
     cargar_string_buffer(paquete->buffer, nombre_archivo);
     cargar_string_buffer(paquete->buffer, nombre_tag);
     cargar_int_buffer(paquete->buffer, query_id);
 
     enviar_paquete(paquete, socket_storage);
-
     eliminar_paquete(paquete);
 
     int cod_op = recibir_operacion(socket_storage, logger);
-    if(cod_op != LISTO_OK){
-        log_error(logger, "WTF AMIGO QUE MANDASTE");
-        exit(EXIT_FAILURE);
-    }
     
+    if(cod_op != LISTO_OK){
+        loguear_error_storage(cod_op, query_id, nombre_archivo, nombre_tag, logger);
+        exit(EXIT_FAILURE); // Detiene el worker porque la función es void y no puede reportar fallo al interprete
+    }
 }
 
 //Truncate terminado
@@ -602,17 +601,16 @@ void storage_truncate(char* nombre_archivo, char* nombre_tag, int nuevo_tamanio,
     cargar_int_buffer(paquete->buffer, query_id);
 
     enviar_paquete(paquete, socket_storage);
-
     eliminar_paquete(paquete);
 
     int cod_op = recibir_operacion(socket_storage, logger);
-    if(cod_op != LISTO_OK){
-        log_error(logger, "WTF AMIGO QUE MANDASTE");
-        exit(EXIT_FAILURE);
-    } if (cod_op == LISTO_OK){
-        log_info(logger, "god amigo");
-    }
     
+    if(cod_op != LISTO_OK){
+        loguear_error_storage(cod_op, query_id, nombre_archivo, nombre_tag, logger);
+        exit(EXIT_FAILURE);
+    } else {
+        log_info(logger, "## Query %d: TRUNCATE %s:%s OK", query_id, nombre_archivo, nombre_tag);
+    }
 }
 
 void memoria_write(char* nombre_archivo, char* nombre_tag, int base_direccion, char* contenido, int query_id){
@@ -641,15 +639,14 @@ void storage_tag(char* src_file, char* src_tag, char* dst_file, char* dst_tag, i
     cargar_int_buffer(paquete->buffer, query_id);
 
     enviar_paquete(paquete, socket_storage);
-
     eliminar_paquete(paquete);
 
     int cod_op = recibir_operacion(socket_storage, logger);
+    
     if(cod_op != LISTO_OK){
-        log_error(logger, "WTF AMIGO QUE MANDASTE");
+        loguear_error_storage(cod_op, query_id, src_file, src_tag, logger); // Usamos src para el log
         exit(EXIT_FAILURE);
     }
-
 }
 
 void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
@@ -665,13 +662,12 @@ void storage_commit(char* nombre_archivo, char* nombre_tag, int query_id){
     cargar_int_buffer(paquete->buffer, query_id);
 
     enviar_paquete(paquete, socket_storage);
-
     eliminar_paquete(paquete);
 
     int cod_op = recibir_operacion(socket_storage, logger);
+    
     if (cod_op != LISTO_OK){
-        // Acá podrías mapear códigos de error a tus causas (inexistente, COMMITED, etc.)
-        log_error(logger, "COMMIT fallo en Storage para %s:%s (qid=%d)", nombre_archivo, nombre_tag, query_id);
+        loguear_error_storage(cod_op, query_id, nombre_archivo, nombre_tag, logger);
         exit(EXIT_FAILURE);
     }
     log_info(logger, "## %d - Commit de File:Tag %s:%s OK", query_id, nombre_archivo, nombre_tag);
@@ -745,13 +741,44 @@ void storage_delete(char* nombre_archivo, char* nombre_tag, int query_id){
     cargar_int_buffer(paquete->buffer, query_id);
 
     enviar_paquete(paquete, socket_storage);
-
     eliminar_paquete(paquete);
 
     int cod_op = recibir_operacion(socket_storage, logger);
+    
     if(cod_op != LISTO_OK){
-        log_error(logger, "WTF AMIGO QUE MANDASTE");
+        loguear_error_storage(cod_op, query_id, nombre_archivo, nombre_tag, logger);
         exit(EXIT_FAILURE);
     }
+}
 
+
+// Manejo de errores
+// Loguea el error recibido de storage y devuelve -1
+// posiblemente hay que modificarlo para le caso de falta de espacio para que master pueda reencolar la query
+
+void loguear_error_storage(int cod_op, int query_id, char* file, char* tag, t_log* logger) {
+    char* error_desc;
+
+    switch (cod_op) {
+        case ERROR_FILE_INEXISTENTE:
+            error_desc = "File o Tag inexistente";
+            break;
+        case ERROR_FILE_PREEXISTENTE:
+            error_desc = "Archivo o Tag ya existe";
+            break;
+        case ERROR_ESCRITURA_NO_PERMITIDA:
+            error_desc = "Escritura no permitida (COMMITED)";
+            break;
+        case ERROR_FUERA_DE_LIMITE:
+            error_desc = "Lectura/Escritura fuera de limite";
+            break;
+        case ERROR_ESPACIO_INSUFICIENTE:
+            error_desc = "Espacio insuficiente en FS";
+            break;
+        default:
+            error_desc = "Error desconocido de Storage";
+            break;
+    }
+
+    log_error(logger, "## Query %d: FALLO DE STORAGE - %s - Causa: %s", query_id, error_desc, (tag ? tag : ""));
 }
