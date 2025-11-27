@@ -296,9 +296,31 @@ void* atender_cliente(void* arg) {
                 // 5. Enviar al QC
                 enviar_paquete(p, q->qc_sock);
 
-                log_info(logger, "## Enviada lectura QID %d al QC (File: %s, Tag: %s)", qid, nombre_archivo, nombre_tag);
+                // --- 6. LOG OBLIGATORIO CON WORKER ID ---
+                // Buscamos el ID del Worker usando el socket
+                char* id_worker_log = NULL;
+                
+                pthread_mutex_lock(&mutex_workers);
+                if (g_workers) {
+                    for (int i = 0; i < list_size(g_workers); ++i) {
+                        t_worker* w = list_get(g_workers, i);
+                        if (w && w->sock == sock) { 
+                            if (w->id) id_worker_log = strdup(w->id);
+                            break; 
+                        }
+                    }
+                }
+                pthread_mutex_unlock(&mutex_workers);
 
-                // 6. Limpieza de memoria
+                if (id_worker_log) {
+                    log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %s al Query Control", qid, id_worker_log);
+                    free(id_worker_log);
+                } else {
+                    log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker (Sock %d) al Query Control", qid, sock);
+                }
+                // ----------------------------------------
+
+                // 7. Limpieza de memoria
                 free(contenido_final); // Liberamos el buffer temporal que creamos
                 eliminar_paquete(p);   // Liberamos el paquete enviado
                 list_destroy_and_destroy_elements(items, free); // Liberamos lo recibido del worker
@@ -374,6 +396,8 @@ void* atender_cliente(void* arg) {
                     log_warning(logger, "FIN_QUERY de worker %d: qid=%d no encontrado en g_qc_by_sock", sock, qid);
                 }
 
+                char* id_worker_log = NULL;
+
                 // marcar el Worker como libre
                 pthread_mutex_lock(&mutex_workers);
                 if (g_workers) {
@@ -386,6 +410,15 @@ void* atender_cliente(void* arg) {
                     }
                 }
                 pthread_mutex_unlock(&mutex_workers);
+
+                if (id_worker_log) {
+                    log_info(logger, "## Se terminó la Query %d en el Worker %s", qid, id_worker_log);
+                    free(id_worker_log); // Liberamos la copia
+                } else {
+                    // Fallback por si no se encontró el ID (raro)
+                    log_info(logger, "## Se terminó la Query %d en el Worker (Sock %d)", qid, sock);
+                }
+
                 sem_post(&sem_worker_libre);
                 sem_post(&sem_query_ready);
 

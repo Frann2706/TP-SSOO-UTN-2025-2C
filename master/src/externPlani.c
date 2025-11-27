@@ -75,7 +75,7 @@ void* hilo_aging(void* _) {
             if (old > 0) {
                 q->prioridad = old - 1; // no baja de 0
                 hubo_cambio = 1;
-                log_info(logger, "##%d Cambio de prioridad: %d -> %d (aging)",
+                log_info(logger, "##%d Cambio de prioridad: %d - %d",
                          q->query_id, old, q->prioridad);
             }
         }
