@@ -556,7 +556,7 @@ void* atender_cliente(void* arg) {
                     pthread_mutex_unlock(&mutex_workers);
                     sem_post(&sem_worker_libre);
                     // Ojo acá: depende de tu lógica si hay que hacer post al ready o no en error de protocolo
-                    // sem_post(&sem_query_ready); 
+                    sem_post(&sem_query_ready); 
                     break;
                 }
 

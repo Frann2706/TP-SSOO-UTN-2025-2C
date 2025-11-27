@@ -53,13 +53,12 @@ int main(int argc, char* argv[]) {
     sprintf(log_filename, "worker_%s.log", id);
     logger = iniciar_logger(log_filename, "WORKER", LOG_LEVEL_INFO);
 
-    /*
     char* DEFAULT_CONFIG_DIR  = "./configsWORKER/ConfigWorker";
     char ruta_completa[256];
-    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s", DEFAULT_CONFIG_DIR, config_path);
-    */
+    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s.cfg", DEFAULT_CONFIG_DIR, config_path);
+    
 
-    t_config* config = leer_config("confWorker.cfg", logger);
+    t_config* config = leer_config(ruta_completa, logger);
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
         return EXIT_FAILURE;

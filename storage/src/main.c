@@ -36,7 +36,7 @@ void cargar_estructuras();
 void leer_configuraciones(t_config* config);
 
 int main(int argc, char* argv[]) {
-    /*
+    
     // Buenas gente leyendo esto, esto lo hago xq 
     // 1 no me gusta codear solo xq sino avanzo mucho y me divierto hablando con ustds, 
     // dsps 2 lo hago para dsps y asi tmb nos ahorramos mucho codigo dsps
@@ -47,13 +47,13 @@ int main(int argc, char* argv[]) {
     }
 
     char* config_path = argv[1];
-    char* DEFAULT_CONFIG_DIR  = "./configsSTORAGE/";
+    char* DEFAULT_CONFIG_DIR  = "./configsSTORAGE/ConfigStorage";
     char ruta_completa[256];
-    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s", DEFAULT_CONFIG_DIR, config_path);
-    */
+    snprintf(ruta_completa, sizeof(ruta_completa), "%s%s.cfg", DEFAULT_CONFIG_DIR, config_path);
+    
 
     logger = iniciar_logger("Storage.log", "STORAGE", LOG_LEVEL_INFO);
-    t_config* config = leer_config("confStorage.cfg", logger);
+    t_config* config = leer_config(ruta_completa, logger);
     if (!config) {
         log_error(logger, "No se pudo abrir el archivo de configuración");
         return EXIT_FAILURE;
