@@ -35,28 +35,61 @@ int main(int argc, char* argv[]) {
     while (1){
         int cod_op = recibir_operacion(socket_master, logger);
         switch(cod_op){
-            case LECTURA_QUERY: {
-                log_info(logger,"## Lectura realizada: Archivo <File:Tag>, contenido: <CONTENIDO>");
-                break;
-            }
+
             case FIN_QUERY: {
                 log_info(logger,"## Query Finalizada - FIN DE QUERY");
                 break;
             }
+            
             case FIN_ERROR:{
+                t_list* valores = recibir_paquete(socket_master);
+                int error = *(int*) list_get(valores, 0);
 
-                log_info(logger,"## Query Finalizada - ERROR");
+                switch (error){
+
+                    case ERROR_FUERA_DE_LIMITE:{
+                        log_info(logger,"## Query Finalizada - <FUERA DE LIMITE>");
+                        break;
+                    }
+                    
+                    case ERROR_FILE_PREEXISTENTE:{
+                        log_info(logger,"## Query Finalizada - <FILE PREEXISTENTE>");
+                        break;
+                    }
+
+                    case ERROR_FILE_INEXISTENTE:{
+                        log_info(logger,"## Query Finalizada - <FILE INEXISTENTE>");
+                        break;
+                    }
+
+                    case ERROR_ESPACIO_INSUFICIENTE:{
+                        log_info(logger,"## Query Finalizada - <ESPACIO INSUFICIENTE>");
+                        break;
+                    }
+
+                    case ERROR_ESCRITURA_NO_PERMITIDA:{
+                        log_info(logger,"## Query Finalizada - <ESCRITURA NO PERMITIDA>");
+                        break;
+                    }
+                
+                }
+
+                list_destroy_and_destroy_elements(valores, free);
                 break;
             }
 
             case OP_QC_RECIBE_LECTURA:{
 
-                char* MENSAJE = recibir_nombre(socket_master,logger);
+                t_list* valores = recibir_paquete(socket_master);
+                char* nombre_archivo = (char*) list_get(valores, 0);
+                char* nombre_tag     = (char*) list_get(valores, 1);
+                char* MENSAJE        = (char*) list_get(valores, 2);
+
                 log_info(logger,"Me llego examentamente %s y renovaron a borjita",MENSAJE);
-                free(MENSAJE);
+                // log_info(logger,"## Lectura realizada: Archivo <%s:%s>, contenido: <%s>", nombre_archivo, nombre_tag, MENSAJE);
+
+                list_destroy_and_destroy_elements(valores, free);
                 break;
-
-
             }
 
             case -1:{
