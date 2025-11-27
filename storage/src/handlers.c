@@ -229,28 +229,19 @@ void handle_tag(int socket_cliente, t_log* logger) {
     t_list* valores = recibir_paquete(socket_cliente);
     if (!valores) {
         log_error(logger, "handle_tag: recibir_paquete devolvió NULL");
-
-        // RESPONDER CON PAQUETE DE ERROR
-        t_paquete* err = malloc(sizeof(t_paquete));
-        err->codigo_operacion = WTF_ERROR; // o el que uses
-        crear_buffer(err);
-        enviar_paquete(err, socket_cliente);
-        eliminar_paquete(err);
-
+        
+        // Enviar error simple (int) como acordamos para mantener consistencia
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
-    // esperamos 5 items: src_file, src_tag, dst_file, dst_tag, query_id
+    // Esperamos 5 items: src_file, src_tag, dst_file, dst_tag, query_id
     if (list_size(valores) != 5) {
         log_error(logger, "handle_tag: paquete con cantidad de items incorrecta (%d)", list_size(valores));
-
-        t_paquete* err = malloc(sizeof(t_paquete));
-        err->codigo_operacion = WTF_ERROR;
-        crear_buffer(err);
-        enviar_paquete(err, socket_cliente);
-        eliminar_paquete(err);
-
         list_destroy_and_destroy_elements(valores, free);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -258,7 +249,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
     char* src_tag  = (char*) list_get(valores, 1);
     char* dst_file = (char*) list_get(valores, 2);
     char* dst_tag  = (char*) list_get(valores, 3);
-    int*  query_id_p = (int*) list_get(valores, 4);
+    int* query_id_p = (int*) list_get(valores, 4);
     int   query_id = *query_id_p;
 
     log_info(logger, "TAG %s:%s -> %s:%s (query_id=%d)", src_file, src_tag, dst_file, dst_tag, query_id);
@@ -268,16 +259,11 @@ void handle_tag(int socket_cliente, t_log* logger) {
     char* path_dst = path_metadata(dst_file, dst_tag);
     if (!path_src || !path_dst) {
         log_error(logger, "handle_tag: path_metadata devolvió NULL");
-
-        t_paquete* err = malloc(sizeof(t_paquete));
-        err->codigo_operacion = WTF_ERROR;
-        crear_buffer(err);
-        enviar_paquete(err, socket_cliente);
-        eliminar_paquete(err);
-
         free(path_src);
         free(path_dst);
         list_destroy_and_destroy_elements(valores, free);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -286,28 +272,26 @@ void handle_tag(int socket_cliente, t_log* logger) {
     if (fchk) {
         fclose(fchk);
         log_error(logger, "handle_tag: destino ya existe (%s)", path_dst);
-
-        send(socket_cliente, &(int){ERROR_FILE_PREEXISTENTE}, sizeof(int), 0); // ESCRITURA_NO_PERMITIDA
+        
+        // Enviamos el código de error específico
+        int err = ERROR_FILE_PREEXISTENTE;
+        send(socket_cliente, &err, sizeof(int), 0);
+        
         free(path_src);
         free(path_dst);
         list_destroy_and_destroy_elements(valores, free);
         return;
     }
 
-    // Cargar metadata origen (USAR FACTORY para evitar free de basura)
+    // Cargar metadata origen
     t_file_tag_metadata* meta_src = t_file_tag_metadata_create(src_file, src_tag);
     if (!meta_src) {
         log_error(logger, "handle_tag: sin memoria para meta_src");
-
-        t_paquete* err = malloc(sizeof(t_paquete));
-        err->codigo_operacion = WTF_ERROR;
-        crear_buffer(err);
-        enviar_paquete(err, socket_cliente);
-        eliminar_paquete(err);
-
         free(path_src);
         free(path_dst);
         list_destroy_and_destroy_elements(valores, free);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
     t_file_tag_metadata_load(path_src, meta_src);
@@ -317,17 +301,12 @@ void handle_tag(int socket_cliente, t_log* logger) {
     t_file_tag_metadata* meta_dst = t_file_tag_metadata_create(dst_file, dst_tag);
     if (!meta_dst) {
         log_error(logger, "handle_tag: sin memoria para meta_dst");
-
-        t_paquete* err = malloc(sizeof(t_paquete));
-        err->codigo_operacion = WTF_ERROR;
-        crear_buffer(err);
-        enviar_paquete(err, socket_cliente);
-        eliminar_paquete(err);
-
         t_file_tag_metadata_destroy(meta_src);
         free(path_src);
         free(path_dst);
         list_destroy_and_destroy_elements(valores, free);
+        int err = WTF_ERROR;
+        send(socket_cliente, &err, sizeof(int), 0);
         return;
     }
 
@@ -336,6 +315,7 @@ void handle_tag(int socket_cliente, t_log* logger) {
     meta_dst->state       = WORK_IN_PROGRESS;
     meta_dst->block_count = meta_src->block_count;
 
+    // Copiar la lista de bloques en memoria
     if (meta_src->block_count > 0 && meta_src->block_numbers) {
         meta_dst->block_numbers = malloc(sizeof(int) * meta_src->block_count);
         if (!meta_dst->block_numbers) {
@@ -347,24 +327,25 @@ void handle_tag(int socket_cliente, t_log* logger) {
         }
     }
 
-    // Guardar metadata destino
+    // Guardar metadata destino en disco
     t_file_tag_metadata_save(path_dst, meta_dst);
 
-    // (Tu versión copia bytes; ideal sería hardlinks, pero dejamos tu lógica)
-    copiar_bloques_file_tag(src_file, src_tag, dst_file, dst_tag, meta_src, meta_dst, block_size);
+    // --- CORRECCIÓN CLAVE ---
+    // Crear los hard links físicos en el nuevo directorio logical_blocks
+    sincronizar_hardlinks_tag(dst_file, dst_tag, meta_dst);
+    // ------------------------
 
-    log_info(logger,"##%d Tag creado %s:%s",query_id,dst_file,dst_tag);
+    log_info(logger, "##%d Tag creado %s:%s", query_id, dst_file, dst_tag);
 
-    // Liberar
+    // Liberar recursos
     t_file_tag_metadata_destroy(meta_src);
     t_file_tag_metadata_destroy(meta_dst);
     free(path_src);
     free(path_dst);
+    list_destroy_and_destroy_elements(valores, free);
 
     int resultado_ok = LISTO_OK;
     send(socket_cliente, &resultado_ok, sizeof(int), 0);
-
-    list_destroy_and_destroy_elements(valores, free);
 }
 
 // COMMIT

@@ -604,6 +604,33 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
     }
 }
 
+void sincronizar_hardlinks_tag(char* dst_file, char* dst_tag, t_file_tag_metadata* meta_dst) {
+    // Recorremos los bloques que dice tener la metadata del destino
+    // (que son los mismos números físicos que el origen)
+    for (int i = 0; i < (int)meta_dst->block_count; i++) {
+        int nro_bloque_fisico = meta_dst->block_numbers[i];
+        
+        // 1. Path del bloque físico existente
+        char* path_fisico = string_from_format("%s/physical_blocks/block%04d.dat", punto_montaje, nro_bloque_fisico);
+        
+        // 2. Path del bloque lógico NUEVO (en la carpeta del TAG destino)
+        char* path_logico = string_from_format("%s/files/%s/%s/logical_blocks/%06d.dat", punto_montaje, dst_file, dst_tag, i);
+
+        // 3. Crear el Hard Link
+        // Si por alguna razón existiera basura, intentamos borrar antes
+        unlink(path_logico); 
+        
+        if (link(path_fisico, path_logico) != 0) {
+            log_error(logger, "TAG: Error creando hardlink %s -> %s: %s", path_fisico, path_logico, strerror(errno));
+        } else {
+             // log_debug(logger, "TAG: Hardlink creado para bloque lógico %d -> físico %d", i, nro_bloque_fisico);
+        }
+
+        free(path_fisico);
+        free(path_logico);
+    }
+}
+
 // Leer datos de un bloque físico de un File:Tag
 void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_lectura, char* buffer, t_file_tag_metadata* meta, int block_size) {
     pthread_mutex_lock(&mutex_metadata);
