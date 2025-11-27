@@ -532,17 +532,17 @@ void* atender_cliente(void* arg) {
                 break;
             }
 
-            // ACA LLEGA SI HAY UN ERROR IRRECUPERABLE (File no existe, sin espacio, etc.)
-            case WTF_ERROR: {
-                // Worker -> Master: [ qid(int), pc(int) ]
+            // Coincide con el p->codigo_operacion = FIN_ERROR del Worker
+            case FIN_ERROR: {
+                // Worker envía: [ QID(int), WA_HAPEN/ERROR(int) ]
                 t_list* items = recibir_paquete(sock);
                 
-                // Validación básica del paquete
+                // Validación básica del paquete (esperamos 2 elementos)
                 if (!items || list_size(items) < 2) {
                     if (items) list_destroy_and_destroy_elements(items, free);
-                    log_error(logger, "WTF_ERROR inválido desde worker %d", sock);
+                    log_error(logger, "FIN_ERROR inválido o incompleto desde worker %d", sock);
 
-                    // Aún si es inválido, liberamos al worker para que no quede bloqueado
+                    // Liberación de emergencia del worker si el paquete vino roto
                     pthread_mutex_lock(&mutex_workers);
                     if (g_workers) {
                         for (int i = 0; i < list_size(g_workers); ++i) {
@@ -555,55 +555,48 @@ void* atender_cliente(void* arg) {
                     }
                     pthread_mutex_unlock(&mutex_workers);
                     sem_post(&sem_worker_libre);
-                    sem_post(&sem_query_ready);
+                    // Ojo acá: depende de tu lógica si hay que hacer post al ready o no en error de protocolo
+                    // sem_post(&sem_query_ready); 
                     break;
                 }
 
-                int* pqid = list_get(items, 0);
-                int* ppc  = list_get(items, 1);
-                int qid = pqid ? *pqid : -1;
-                // int pc  = ppc  ? *ppc  : 0; // El PC ya no importa tanto porque se muere, pero sirve para log
+                // 1. Desempaquetar datos del Worker
+                int* pqid = (int*) list_get(items, 0);
+                int* perror = (int*) list_get(items, 1); // Este es el wa_hapen
 
-                // 1) Obtener la query (para saber a qué QC avisarle)
+                int qid = pqid ? *pqid : -1;
+                int codigo_error = perror ? *perror : -1; // Si viene null, ponemos -1
+
+                // 2. Buscar contexto (QC y Worker)
                 t_qc_query* q = buscar_qc_por_id(qid);
 
-                // 2) Eliminar la entrada de ejecución worker->query
+                // Eliminar la referencia de "Worker ejecutando QID"
                 pthread_mutex_lock(&mutex_qc_inbox);
                 if (g_exec_by_worker) {
                     char kexec[32]; snprintf(kexec, sizeof kexec, "%d", sock);
-                    dictionary_remove(g_exec_by_worker, kexec); // solo saca la referencia
+                    dictionary_remove(g_exec_by_worker, kexec);
                 }
                 pthread_mutex_unlock(&mutex_qc_inbox);
 
-                // 3) Notificar al Query Control que hubo un ERROR FATAL
+                // 3. Notificar al Query Control (QC)
+                // El QC espera recibir 1 entero en la lista.
                 if (q && q->qc_sock > 0) {
-                    // Usamos FIN_ERROR 
-                    // Lo importante es que el QC sepa que tiene que dejar de esperar.
-                    t_paquete *p = malloc(sizeof *p);
-                    p->codigo_operacion = FIN_ERROR; // 
-                    p->buffer = malloc(sizeof *p->buffer);
-                    p->buffer->size = 0;
-                    p->buffer->stream = NULL;
+                    t_paquete *p = malloc(sizeof(t_paquete));
+                    p->codigo_operacion = FIN_ERROR;
+                    crear_buffer(p);
+                    
+                    // Aca está la magia: le pasamos el error tal cual vino del Worker
+                    agregar_a_paquete(p, &codigo_error, sizeof(int));
 
-                    int total = p->buffer->size + 2*sizeof(int);
-                    void *ser = serializar_paquete(p, total);
-
-                    // Envío robusto
-                    size_t off = 0;
-                    while (off < (size_t)total) {
-                        ssize_t s = send(q->qc_sock, (char*)ser + off, (size_t)total - off, 0);
-                        if (s <= 0) break;
-                        off += (size_t)s;
-                    }
-
-                    free(ser);
+                    enviar_paquete(p, q->qc_sock);
                     eliminar_paquete(p);
-                    log_error(logger, "## Query %d finalizada por ERROR en Worker %d. Notificado al QC.", qid, sock);
+
+                    log_error(logger, "## Query %d finalizada por ERROR (%d) en Worker %d. Notificado al QC.", qid, codigo_error, sock);
                 } else {
-                    log_warning(logger, "WTF_ERROR en QID %d pero no se encontró QC activo.", qid);
+                    log_warning(logger, "FIN_ERROR en QID %d (Error: %d) pero QC no encontrado.", qid, codigo_error);
                 }
 
-                // 4) Marcar el Worker como libre
+                // 4. Liberar al Worker (Estado interno)
                 pthread_mutex_lock(&mutex_workers);
                 if (g_workers) {
                     for (int i = 0; i < list_size(g_workers); ++i) {
@@ -616,11 +609,11 @@ void* atender_cliente(void* arg) {
                 }
                 pthread_mutex_unlock(&mutex_workers);
                 
-                // 5) Avisar al planificador (se libera un recurso)
+                // 5. Avisar al planificador
                 sem_post(&sem_worker_libre);
-                sem_post(&sem_query_ready);
+                sem_post(&sem_query_ready); // Asumo que esto libera cupo de multiprogramación
 
-                // 6) ELIMINAR LA QUERY (En vez de reencolarla) -> EXIT
+                // 6. Eliminar la Query del sistema (Limpieza total)
                 if (q) {
                     pthread_mutex_lock(&mutex_qc_inbox);
                     char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
@@ -636,7 +629,6 @@ void* atender_cliente(void* arg) {
                 list_destroy_and_destroy_elements(items, free);
                 break;
             }
-
 
             default:{
                 // Por ahora ignoramos otros opcodes (se agregarán con el planificador)
