@@ -956,7 +956,9 @@ void achicar_file_tag(t_file_tag_metadata* meta, int nuevo_tamanio, int query_id
                 pthread_mutex_unlock(&mutex_hash_index); 
             }
         } else {
-            log_warning(logger, "## %d - truncate (achicar): no se pudo eliminar el hard link %s", query_id, path_bloque_logico);
+            // CAMBIO AQUÍ: Agregar strerror(errno) para saber la causa real
+            log_warning(logger, "## %d - truncate (achicar): no se pudo eliminar el hard link %s. Error: %s", 
+                        query_id, path_bloque_logico, strerror(errno));
         }
 
         free(path_bloque_logico);
