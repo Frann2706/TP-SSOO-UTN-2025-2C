@@ -16,6 +16,7 @@ typedef struct {
     int   prioridad;
     int   query_id;   // autoincremental para logging
     int pc;
+    bool  finalizar_ejecucion;
 } t_qc_query;
 
 typedef struct {

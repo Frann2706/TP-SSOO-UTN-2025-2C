@@ -60,16 +60,23 @@ void* atender_cliente(void* arg) {
                     }
                     pthread_mutex_unlock(&mutex_ready);
 
-                    if (estaba_en_ready) {
+                   if (estaba_en_ready) {
+                        // 1. Guardamos los datos en variables locales antes de borrar
+                        int qid_log = q->query_id;
+                        int prio_log = q->prioridad;
+
                         // -> EXIT directa (se libera la query)
                         pthread_mutex_lock(&mutex_qc_inbox);
                         char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
                         t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
                         pthread_mutex_unlock(&mutex_qc_inbox);
+                        
+                        // 2. Liberamos la memoria
                         if (gone) { free(gone->path); free(gone); }
 
+                        // 3. Usamos las variables locales en el Log
                         log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
-                                (q ? q->query_id : -1), (q ? q->prioridad : -1), cantidad_workers());
+                                qid_log, prio_log, cantidad_workers());
 
                         // no hay worker que liberar; pero puede haber otras READY
                         sem_post(&sem_query_ready);
@@ -87,16 +94,25 @@ void* atender_cliente(void* arg) {
                         pthread_mutex_unlock(&mutex_workers);
 
                         if (worker_sock_de_q != -1) {
-                            // Marcá el QC como “muerto” para no intentar enviarle nada después
-                            //q->qc_sock = -1;
+                            
+                            // === CORRECCIÓN AQUÍ ===
+                            // 1. Limpiamos el diccionario YA MISMO para que el planificador no lea basura
+                            pthread_mutex_lock(&mutex_qc_inbox);
+                            if (g_exec_by_worker) {
+                                char kb[32]; snprintf(kb, sizeof kb, "%d", worker_sock_de_q);
+                                dictionary_remove(g_exec_by_worker, kb); // Sacamos la referencia a la query que vamos a borrar
+                            }
+                            pthread_mutex_unlock(&mutex_qc_inbox);
+                            // ========================
 
-                            // Enviamos desalojo por cancelación
-                            int opcode = DESALOJO_EXIT;
+                            q->finalizar_ejecucion = true;
+                            // 2. Enviamos desalojo por cancelación
+                            int opcode = DESALOJO_EXIT; 
                             send(worker_sock_de_q, &opcode, sizeof(opcode), 0);
 
                             log_info(logger, "## Se desconecta un Query Control. Se desaloja la Query %d (%d) del Worker %d - Motivo: DESCONEXION",
                                     q->query_id, q->prioridad, worker_sock_de_q);
-                            // Cuando llegue OP_WORKER_DESALOJADO_EXIT: se libera la query y el worker
+                            
                         } else {
                             // No estaba en READY ni encontramos quién la ejecuta (caso borde): liberala por las dudas
                             pthread_mutex_lock(&mutex_qc_inbox);
@@ -426,45 +442,59 @@ void* atender_cliente(void* arg) {
                 // 1. Buscar la query por qid (esto ahora compila)
                 t_qc_query* q = buscar_qc_por_id(qid);
                 
-                // 2. Actualizar PC (esto ahora compila)
                 if (q) {
-                    q->pc = pc; 
+                    q->pc = pc; // Actualizamos PC siempre por las dudas
+
+                    // --- AQUÍ ESTÁ LA MAGIA ---
+                    if (q->finalizar_ejecucion) {
+                        // CASO A: La query estaba marcada para morir (QC desconectado)
+                        log_info(logger, "## Query %d desalojada por desconexión. SE ELIMINA DEFINITIVAMENTE.", qid);
+                        
+                        // Eliminar de g_qc_by_sock y liberar memoria
+                        pthread_mutex_lock(&mutex_qc_inbox);
+                        char k2[32]; snprintf(k2, sizeof k2, "%d", q->qc_sock);
+                        t_qc_query* gone = dictionary_remove(g_qc_by_sock, k2);
+                        pthread_mutex_unlock(&mutex_qc_inbox);
+                        
+                        if (gone) { free(gone->path); free(gone); }
+
+                        // NO la agregamos a READY.
+                    } 
+                    else {
+                        // CASO B: Fue un desalojo normal por prioridad
+                        pthread_mutex_lock(&mutex_ready);
+                        list_add(g_ready, q); 
+                        pthread_mutex_unlock(&mutex_ready);
+                        // log_info(logger, "## Query %d reencolada en READY", qid);
+                    }
                 } else {
-                    log_warning(logger, "DESALOJO_RESPUESTA_OK: qid=%d no encontrado; no se reencola", qid);
+                    log_warning(logger, "DESALOJO_RESPUESTA_OK: qid=%d no encontrado", qid);
                 }
 
-                // 3. Sacar de g_exec_by_worker
+                // Limpieza del diccionario de ejecución (por si quedó algo sucio)
                 pthread_mutex_lock(&mutex_qc_inbox);
                 if (g_exec_by_worker) {
                     char kb[32]; snprintf(kb, sizeof kb, "%d", sock);
-                    dictionary_remove(g_exec_by_worker, kb); // no libera q
+                    dictionary_remove(g_exec_by_worker, kb); 
                 }
                 pthread_mutex_unlock(&mutex_qc_inbox);
 
-                // 4. Re-encolar la query en READY (solo si la encontramos)
-                if (q) {
-                    pthread_mutex_lock(&mutex_ready);
-                    list_add(g_ready, q); // La query desalojada vuelve a READY
-                    pthread_mutex_unlock(&mutex_ready);
-                }
-                
-                // 5. Marcar el Worker como libre (¡Y RESETEAR EL FLAG!)
+                // Liberar Worker y resetear flag
                 pthread_mutex_lock(&mutex_workers);
                 for (int i = 0; i < list_size(g_workers); ++i) {
                     t_worker* w = list_get(g_workers, i);
                     if (w && w->sock == sock) { 
                         w->current_qid = -1; 
-                        w->siendo_desalojado = false; // <--- ¡CLAVE!
+                        w->siendo_desalojado = false; 
                         break; 
                     }
                 }
                 pthread_mutex_unlock(&mutex_workers);
                 
-                // 6. Avisar al planificador
-                sem_post(&sem_worker_libre); // Hay un worker libre
-                sem_post(&sem_query_ready);  // Hay una query (la desalojada) en READY
+                // Avisar al planificador
+                sem_post(&sem_worker_libre); 
+                sem_post(&sem_query_ready); 
                 
-                // 7. Liberar el paquete recibido
                 list_destroy_and_destroy_elements(items, free);
                 break;
             }

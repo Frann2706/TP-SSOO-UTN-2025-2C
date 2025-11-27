@@ -82,6 +82,7 @@ void registrar_qc_query(int qc_sock, char* path, int prioridad, t_log* logger) {
     q->path      = strdup(path);
     q->prioridad = prioridad;
     q->pc        = 0;
+    q->finalizar_ejecucion = false;
 
     pthread_mutex_lock(&mutex_qc_inbox);
     if (!g_qc_by_sock) g_qc_by_sock = dictionary_create();
