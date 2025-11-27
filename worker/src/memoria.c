@@ -23,7 +23,7 @@ int tam_marco = 0;
 t_dictionary* tablas_paginas = NULL;
 char* STORAGE_IP;
 int STORAGE_PUERTO;
-char* ALGORITMO_REEMPLAZO;
+extern char* algoritmo;
 extern int retardo_memoria;
 extern t_log* logger;
 extern int socket_storage;
@@ -37,17 +37,10 @@ pthread_mutex_t mutex_memoria_interna = PTHREAD_MUTEX_INITIALIZER;
 // Variables para algoritmos
 static int puntero_clock = 0;
 t_pagina** tabla_marcos = NULL;
+int contador_lru = 0;
 
 
 // FUNCIONES
-
-// MANEJO DE TIEMPO PARA LRU // 
-int64_t obtener_timestamp_ms() {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    // Convierte segundos a milisegundos y suma los microsegundos convertidos a milisegundos
-    return ((int64_t)tv.tv_sec * 1000) + (tv.tv_usec / 1000); 
-}
 
 
 
@@ -177,7 +170,9 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid, int* er
     if (pagina && pagina->presente) {
         return pagina;
     }
-    log_info(logger, "el query %d pide pagina %d ", qid, nro_pagina);
+
+    log_info(logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", qid, file, tag, nro_pagina);
+
     // Crear paquete PEDIR PAGINA/BLOQUE
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = OP_PEDIR_PAGINA; // definir en op_code.h
@@ -228,13 +223,18 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid, int* er
         int marco_victima = reemplazar_pagina(); // Devuelve la victima (numero marco)
         
         if (marco_victima != -1) {
-             victima = tabla_marcos[marco_victima]; 
-             marco_destino = marco_victima;
+            victima = tabla_marcos[marco_victima]; 
+            marco_destino = marco_victima;
+
+            if(victima){
+                log_info(logger, "## Query %d: Se reemplaza la página %s:%s/%d por la %s:%s/%d", qid, victima->file, victima->tag, victima->nro_pagina, file, tag, nro_pagina);
+            }
+
         } else {
             // Fallo en reemplazo
             pthread_mutex_unlock(&mutex_marcos);
-            free(datos);
-
+            list_destroy_and_destroy_elements(valores, free);
+            //free(datos);
             *error_code = FIN_ERROR;
             return NULL; 
         }
@@ -249,7 +249,7 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid, int* er
 
         if(rta != LISTO_OK){
             *error_code = rta;
-            free(datos);
+            //free(datos);
             list_destroy_and_destroy_elements(valores, free);
             return NULL;
         }
@@ -258,9 +258,11 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid, int* er
         victima->modificada = false; // Ya se escribió, limpia el bit
 
     } if (victima) {
-        // Limpieza de metadata de la víctima
-        marcar_marco(marco_destino, false); 
+        // IMPORTANTE: Aquí invalidamos la página anterior
+        log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", qid, marco_destino, victima->file, victima->tag);
+        victima->presente = false;  // <--- AGREGAR ESTO SI NO ESTABA
         victima->marco = -1; 
+        marcar_marco(marco_destino, false); // Limpiar metadata del marco si tenés bitmap
     }
 
     // Copiar datos en memoria 
@@ -275,13 +277,19 @@ t_pagina* obtener_pagina(char* file, char* tag, int nro_pagina, int qid, int* er
     pagina->presente = true;
     pagina->modificada = false;
     pagina->uso = true;
-    pagina->ultima_ref = obtener_timestamp_ms();
+    pagina->ultima_ref = contador_lru;
+    contador_lru++;
     tabla_marcos[marco_destino] = pagina;
     marcar_marco(marco_destino, true);
 
+    log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s", qid,  marco_destino, nro_pagina, file, tag);
+
+    // LOG: Bloque ingresado en memoria
+    log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d", qid, file, tag, nro_pagina, marco_destino);
+
     pthread_mutex_unlock(&mutex_marcos);
 
-    free(datos);
+    list_destroy_and_destroy_elements(valores, free);
     
     return pagina;
 }
@@ -304,7 +312,7 @@ int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int so
         if (!pagina) {
             log_error(logger, "No se pudo obtener página %d", nro_pagina);
             free(buffer_completo);
-            return; // Manejar error acorde a tu lógica
+            return -1; // Manejar error acorde a tu lógica
         }
 
         int espacio_en_pagina = tam_marco - offset;
@@ -312,16 +320,19 @@ int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int so
                            (tamanio - bytes_leidos_total) : espacio_en_pagina;
 
         void* dir_marco = direccion_marco(pagina->marco);
+        int direccion_fisica = pagina->marco * tam_marco + offset;
         
         // Copiamos al buffer grande
         pthread_mutex_lock(&mutex_memoria_interna); // Protegemos lectura de RAM
         memcpy(buffer_completo + bytes_leidos_total, (char*)dir_marco + offset, bytes_a_leer);
+        log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", query_id, direccion_fisica, bytes_a_leer, (char*)dir_marco + offset);
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Actualizar metadata
         pthread_mutex_lock(&mutex_marcos);
         pagina->uso = true;
-        pagina->ultima_ref = obtener_timestamp_ms();
+        pagina->ultima_ref = contador_lru;
+        contador_lru++;
         pthread_mutex_unlock(&mutex_marcos);
 
         bytes_leidos_total += bytes_a_leer;
@@ -344,8 +355,6 @@ int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int so
     eliminar_paquete(paquete);
     free(buffer_completo);
     return LISTO_OK;
-    
-    log_info(logger, "Envio lectura completa de %d bytes (QID %d)", tamanio, query_id);
 }
 
 // Escritura en memoria //
@@ -361,7 +370,7 @@ int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, in
         t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id, &error_code);
         if (!pagina) {
             log_error(logger, "No se pudo obtener la página %d de %s:%s", nro_pagina, file, tag);
-            return;
+            return -1;
         }
 
         // Calcular cuánto escribir en esta página
@@ -370,9 +379,12 @@ int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, in
 
         // Copiar al marco real en memoria principal
         void* destino = (char*)direccion_marco(pagina->marco) + desplazamiento;
+        int direccion_fisica = pagina->marco*tam_marco+desplazamiento;
+
         pthread_mutex_lock(&mutex_memoria_interna);
 
         memcpy(destino, (char*)buffer + bytes_escritos, bytes_a_escribir);
+        log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s", query_id, direccion_fisica, bytes_a_escribir, (char*)buffer + bytes_escritos);
         //usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);
 
@@ -380,7 +392,8 @@ int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, in
         pthread_mutex_lock(&mutex_marcos);
         pagina->modificada = true;
         pagina->uso = true;
-        pagina->ultima_ref = obtener_timestamp_ms();
+        pagina->ultima_ref = contador_lru;
+        contador_lru++;
         pthread_mutex_unlock(&mutex_marcos);
 
         log_info(logger, "WRITE %s:%s - Página %d (Marco %d) - Offset %d - %d bytes escritos",
@@ -397,101 +410,86 @@ int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, in
 
 // POR IMPLEMENTAR // 
 int reemplazar_pagina(void) {
-    if (strcmp(ALGORITMO_REEMPLAZO, "LRU") == 0) {
+    if (strcmp(algoritmo, "LRU") == 0) {
         return reemplazo_LRU();
-    } else if (strcmp(ALGORITMO_REEMPLAZO, "CLOCK-M") == 0) {
+    } else if (strcmp(algoritmo, "CLOCK-M") == 0) {
         return reemplazo_CLOCKM();
     } else {
-        log_error(logger, "Algoritmo de reemplazo desconocido: %s", ALGORITMO_REEMPLAZO);
+        log_error(logger, "Algoritmo de reemplazo desconocido: %s", algoritmo);
         return -1;
     }
 }
 
-
 // ------------ALGORITMO LRU -------------------
-t_pagina* reemplazo_LRU(void) {
-    t_pagina* victima = NULL;
+int reemplazo_LRU(void) {
     int marco_victima = -1;
+    int min_ts = -1; 
+    // Inicializamos con un valor muy alto o manejamos la primera iteración
 
-    // Iteramos solo sobre los marcos ocupados (1 a cant_marcos)
     for (int i = 0; i < cant_marcos; i++) {
-        t_pagina* pag = tabla_marcos[i]; // Acceso directo a la página en el marco
+        t_pagina* pag = tabla_marcos[i];
 
-        if (pag != NULL && pag->presente) { // Doble check de seguridad
-            if (!victima || pag->ultima_ref < victima->ultima_ref) {
-                victima = pag;
-                marco_victima = i; // Guardamos el número de marco
+        // Si el marco está asignado a una página
+        if (pag != NULL) {
+            // Si es el primero que revisamos o es más viejo que el actual candidato
+            if (marco_victima == -1 || pag->ultima_ref < min_ts) {
+                min_ts = pag->ultima_ref;
+                marco_victima = i;
             }
         }
     }
 
-    if (!victima) {
-        return NULL;
-    } // No debería pasar si hay que reemplazar
-
-    victima->presente = false;
-    victima->uso = false;
-
-    return victima;
-    
+    // Retornamos solo el índice. NO modificamos 'presente' aquí.
+    // La función obtener_pagina se encarga del Write-Back y de invalidarla.
+    return marco_victima;
 }
 
 // ------------ALGORITMO CLOCK-M -------------------
-t_pagina* reemplazo_CLOCKM(void) {
-    t_pagina* victima = NULL;
-
-    for (int ciclo = 0; ciclo < 4; ciclo++) {
+int reemplazo_CLOCKM(void) {
+    // Intentamos encontrar víctima en un bucle que cubre los pasos.
+    // El while(1) es seguro porque eventualmente todos los bits de Uso serán 0 
+    // y encontrará a alguien en el paso 1 o 2 de la segunda vuelta.
+    
+    while (1) {
+        // --- PASO 1: Buscar U=0, M=0 ---
+        // No modificamos bit de uso aquí
         for (int i = 0; i < cant_marcos; i++) {
-            // Mueve el puntero y lo hace circular
-            int marco_actual = (puntero_clock + i) % cant_marcos;
-            t_pagina* pag = tabla_marcos[marco_actual];
+            int indice = (puntero_clock + i) % cant_marcos;
+            t_pagina* pag = tabla_marcos[indice];
 
-            if (pag == NULL || !pag->presente) {
-                continue; // Saltar marcos libres
-            }
-            
-            // bit uso modif
-            bool U = pag->uso;
-            bool M = pag->modificada;
+            if (pag == NULL) continue; // Por seguridad
 
-            if (ciclo < 2) { // Pasadas 0 y 1
-                
-                // Si encontramos (0, X)
-                if (!U) {
-                    if (!M) { // Caso 1: U=0, M=0
-                        victima = pag;
-                        puntero_clock = (marco_actual + 1) % cant_marcos; // Avanza el puntero
-                        goto reemplazar; 
-                    } else { // Caso 2: U=0, M=1
-                        if (ciclo == 1) {
-                            victima = pag;
-                            puntero_clock = (marco_actual + 1) % cant_marcos;
-                            goto reemplazar;
-                        }
-                    }
-                }
-                
-                // Si encontramos U=1, en el ciclo 1 (segunda pasada), limpiamos U.
-                if (U && ciclo == 1) {
-                    pag->uso = false;
-                }
-            } else { 
+            if (!pag->uso && !pag->modificada) {
+                // Encontrado (0, 0)
+                puntero_clock = (indice + 1) % cant_marcos;
+                return indice; // Devolvemos el marco víctima
             }
         }
+
+        // --- PASO 2: Buscar U=0, M=1 (Y bajar banderas de Uso) ---
+        for (int i = 0; i < cant_marcos; i++) {
+            int indice = (puntero_clock + i) % cant_marcos;
+            t_pagina* pag = tabla_marcos[indice];
+
+            if (pag == NULL) continue;
+
+            if (!pag->uso && pag->modificada) {
+                // Encontrado (0, 1)
+                puntero_clock = (indice + 1) % cant_marcos;
+                return indice;
+            }
+
+            // Si U=1, le damos una "segunda oportunidad" (Clock)
+            // Esto es crucial para que la siguiente vuelta del algoritmo encuentre candidatos.
+            if (pag->uso) {
+                pag->uso = false;
+            }
+        }
+        
+        // Si llegamos acá, no encontró nada en la primera vuelta completa de Paso 1 y Paso 2.
+        // Como en el Paso 2 bajamos los bits de Uso, al volver arriba (al while(1)),
+        // el Paso 1 ahora encontrará páginas que antes tenían U=1 y ahora tienen U=0.
     }
-
-reemplazar:; // nombre para salir del bucle
-    if (!victima) {
-        // Si no encuentra victima en todo el ciclo hay algun error
-        return NULL;
-    }
-
-    int marco = victima->marco;
-
-    victima->presente = false;
-    victima->uso = false;
-
-    return victima;
 }
 
 int escribir_pagina_en_storage(t_pagina* pagina, int query_id) {

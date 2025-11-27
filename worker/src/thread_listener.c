@@ -56,7 +56,7 @@ void* master_escuchar(void* args){
 
                 //a chequear todo esto igual te digo 
 
-                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query.qid, query.path_query);
+                log_info(logger, "## Query <%d>: Se recibe la Query. El path de operaciones es: <%s>", query.qid, query.path_query);
 
                 sem_post(&sem_execute);
                 break;

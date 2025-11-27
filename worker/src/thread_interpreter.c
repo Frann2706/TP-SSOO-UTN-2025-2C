@@ -105,8 +105,6 @@ void* thread_interpreter(void* arg){
                 enviar_paquete(paquete, socket_master);
                 eliminar_paquete(paquete);
 
-                log_info(logger, "DESALOJO PRE-EJECUCION");
-
                 flag_desalojo_atomico = 0;
                 free(path);
                 break;
@@ -151,7 +149,7 @@ void* thread_interpreter(void* arg){
 
                 memoria_flush_todos(qid);
                 
-                log_info(logger, "## Query %d: Desalojada por pedido del Master", qid);
+                log_info(logger, "## Query <%d>: Desalojada por pedido del Master", qid);
                 
                 t_paquete* paquete = malloc(sizeof(t_paquete));
                 paquete->codigo_operacion = DESALOJO_RESPUESTA_OK;
@@ -161,10 +159,10 @@ void* thread_interpreter(void* arg){
                 enviar_paquete(paquete, socket_master);
                 eliminar_paquete(paquete);
 
-                log_info(logger, "DESALOJO POST-EJECUCION");
-
                 flag_desalojo_atomico = 0;
-                free(path);
+                if(wa_hapen != 1){
+                    free(path);
+                }
                 break;
             }       
 

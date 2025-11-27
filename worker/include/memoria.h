@@ -23,18 +23,18 @@ typedef struct {
     bool presente;             // bit de presencia
     bool modificada;           // bit de modificado
     bool uso;                  // bit de uso (para CLOCK-M)
-    uint64_t ultima_ref;       // timestamp (para LRU)
+    int ultima_ref;       // timestamp (para LRU)
 } t_pagina;
 
 
 // VARIABLES GLOBALES
 
-extern void* memoria_interna;        // malloc de TAM_MEMORIA
-extern t_bitarray* bitmap_marcos;       // bitmap de marcos libres/ocupados
-extern int cant_marcos;              // cantidad total de marcos
-extern int tam_marco;                // tamaño de cada marco
+extern void* memoria_interna;                // malloc de TAM_MEMORIA
+extern t_bitarray* bitmap_marcos;            // bitmap de marcos libres/ocupados
+extern int cant_marcos;                      // cantidad total de marcos
+extern int tam_marco;                        // tamaño de cada marco
 extern t_dictionary* tablas_paginas;         // diccionario: "File:Tag" -> lista de páginas
-extern t_pagina** tabla_marcos; // Array de paginas en memoria para implementar algoritmos de reemplazo mas facil 
+extern t_pagina** tabla_marcos;              // Array de paginas en memoria para implementar algoritmos de reemplazo mas facil 
 
 extern pthread_mutex_t mutex_memoria_interna;
 extern pthread_mutex_t mutex_marcos;
@@ -80,8 +80,8 @@ int reemplazar_pagina(void);
 
 // Algorimos de Reemplazo
 int reemplazar_pagina(void);
-t_pagina* reemplazo_LRU(void);
-t_pagina* reemplazo_CLOCKM(void);
+int reemplazo_LRU(void);
+int reemplazo_CLOCKM(void);
 
 
 int escribir_pagina_en_storage(t_pagina* pagina, int query_id);
