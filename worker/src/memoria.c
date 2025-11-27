@@ -333,10 +333,12 @@ int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int so
     crear_buffer(paquete);
   
     
-    // Agregamos: 1. QID, 2. TAMAÑO, 3. DATOS PUROS
+    // Agregamos: 1. QID, 2. TAMAÑO, 3. DATOS PUROS 4. FILE 5.
     agregar_a_paquete(paquete, &query_id, sizeof(int));
     agregar_a_paquete(paquete, &tamanio, sizeof(int));
     agregar_a_paquete(paquete, buffer_completo, tamanio); 
+    cargar_string_buffer(paquete->buffer, file);
+    cargar_string_buffer(paquete->buffer, tag);
 
     enviar_paquete(paquete, socket_master);
     eliminar_paquete(paquete);

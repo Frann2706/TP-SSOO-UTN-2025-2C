@@ -230,56 +230,62 @@ void* atender_cliente(void* arg) {
             // EN ESTE CASE RECIBIMOS LAS LECTURAS DEL WORKER Y SE LAS PASAMOS AL QUERY
            
             case OP_WORKER_LECTURA: {
-                // Estructura esperada: [ QID(int), SIZE(int), DATOS(void*) ]
+                // 1. Recibir el paquete del Worker
+                // Estructura esperada: [0:QID, 1:SIZE, 2:DATOS, 3:FILE, 4:TAG]
                 t_list* items = recibir_paquete(sock);
                 
-                // Validar que llegaron los 3 elementos
-                if (!items || list_size(items) < 3) {
+                // Validamos que lleguen los 5 elementos
+                if (!items || list_size(items) < 5) {
                     if (items) list_destroy_and_destroy_elements(items, free);
                     log_error(logger, "OP_WORKER_LECTURA incompleto (sock=%d)", sock);
                     break;
                 }
 
-                int* pqid = list_get(items, 0);
-                int* psize = list_get(items, 1);
-                void* contenido = list_get(items, 2); // Esto es el puntero a los datos, NO un t_buffer*
+                // 2. Desempaquetar los datos
+                int* pqid = (int*) list_get(items, 0);
+                int* psize = (int*) list_get(items, 1);
+                void* contenido_crudo = list_get(items, 2);
+                char* nombre_archivo = (char*) list_get(items, 3);
+                char* nombre_tag = (char*) list_get(items, 4);
 
                 int qid = pqid ? *pqid : -1;
                 int tam_contenido = psize ? *psize : 0;
 
-                // 1. Buscar QC
+                // 3. Buscar el Query Control (QC) correspondiente
                 t_qc_query* q = buscar_qc_por_id(qid);
                 
-                // 2. Chequear QC
                 if (!q || q->qc_sock <= 0) {
                     log_warning(logger, "Lectura QID %d huérfana (QC desconectado).", qid);
                     list_destroy_and_destroy_elements(items, free);
                     break;
                 }
 
-                // 3. Crear paquete para el QC [SIZE][DATOS] o solo [DATOS] según tu protocolo con QC
-                // Asumamos que al QC le mandas el contenido directo.
-                t_paquete *p = malloc(sizeof(t_paquete));
-                p->codigo_operacion = OP_QC_RECIBE_LECTURA; // Asegúrate que este opcode exista
-                p->buffer = malloc(sizeof(t_buffer));
-                
-                p->buffer->size = tam_contenido;
-                p->buffer->stream = malloc(tam_contenido);
-                memcpy(p->buffer->stream, contenido, tam_contenido);
+                // --- EL FIX PARA EL STRING ---
+                // Creamos un buffer de tamaño + 1 para agregar el caracter nulo
+                char* contenido_final = malloc(tam_contenido + 1);
+                memcpy(contenido_final, contenido_crudo, tam_contenido);
+                contenido_final[tam_contenido] = '\0'; // <--- ESTO ARREGLA LA BASURA VISUAL
+                // -----------------------------
 
-                // Serializar y enviar
-                int bytes_totales = p->buffer->size + sizeof(int) + sizeof(int); // aprox, usa tu logica de serializar
-                // MEJOR: Usa tu funcion `serializar_paquete`
-                void *ser = serializar_paquete(p, bytes_totales); // Asegura que 'bytes_totales' sea lo que pide tu funcion
-                
-                send(q->qc_sock, ser, bytes_totales, 0); 
+                // 4. Armar paquete para el QC: [FILE, TAG, CONTENIDO]
+                t_paquete* p = malloc(sizeof(t_paquete));
+                p->codigo_operacion = OP_QC_RECIBE_LECTURA;
+                crear_buffer(p);
 
-                free(ser);
-                eliminar_paquete(p);
-                
-                log_info(logger, "## Se envía un mensaje de lectura de la Query %d (%d bytes) al QC", qid, tam_contenido);
+                // Agregamos en orden
+                agregar_a_paquete(p, nombre_archivo, strlen(nombre_archivo) + 1);
+                agregar_a_paquete(p, nombre_tag, strlen(nombre_tag) + 1);
+                agregar_a_paquete(p, contenido_final, tam_contenido + 1); 
 
-                list_destroy_and_destroy_elements(items, free);
+                // 5. Enviar al QC
+                enviar_paquete(p, q->qc_sock);
+
+                log_info(logger, "## Enviada lectura QID %d al QC (File: %s, Tag: %s)", qid, nombre_archivo, nombre_tag);
+
+                // 6. Limpieza de memoria
+                free(contenido_final); // Liberamos el buffer temporal que creamos
+                eliminar_paquete(p);   // Liberamos el paquete enviado
+                list_destroy_and_destroy_elements(items, free); // Liberamos lo recibido del worker
                 break;
             }
             

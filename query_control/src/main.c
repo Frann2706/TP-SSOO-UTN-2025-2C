@@ -86,7 +86,7 @@ int main(int argc, char* argv[]) {
                 char* MENSAJE        = (char*) list_get(valores, 2);
 
                 log_info(logger,"Me llego examentamente %s y renovaron a borjita",MENSAJE);
-                // log_info(logger,"## Lectura realizada: Archivo <%s:%s>, contenido: <%s>", nombre_archivo, nombre_tag, MENSAJE);
+                log_info(logger,"## Lectura realizada: Archivo <%s:%s>, contenido: <%s>", nombre_archivo, nombre_tag, MENSAJE);
 
                 list_destroy_and_destroy_elements(valores, free);
                 break;

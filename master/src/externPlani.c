@@ -211,4 +211,4 @@ void intentar_despachar_prioridades(t_log* logger) {
         * - postear sem_worker_libre y sem_query_ready
         */
         }
-        }
+}
