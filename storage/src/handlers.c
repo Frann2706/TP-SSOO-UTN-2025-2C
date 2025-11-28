@@ -536,6 +536,8 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
         log_error(logger, "Error enviando contenido del bloque %d al worker (%s:%s)", nro_bloque_logico, nombre_archivo, nombre_tag);
     }
 
+    eliminar_paquete(paquete_respuesta);
+
     free(buffer_bloque);
     list_destroy_and_destroy_elements(valores, free);
 }
