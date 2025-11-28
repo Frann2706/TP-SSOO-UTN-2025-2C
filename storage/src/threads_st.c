@@ -90,7 +90,7 @@ void* atender_cliente(void* args) {
             case -1:{
                 quitar_worker_por_socket(socket_cliente);
                 liberar_conexion(socket_cliente);
-                break;
+                return NULL;
             }
             
             default:{
