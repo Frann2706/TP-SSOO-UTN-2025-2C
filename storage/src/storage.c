@@ -581,11 +581,13 @@ void copiar_bloques_file_tag(char* src_file, char* src_tag, char* dst_file, char
             continue;
         }
 
+        usleep(retardo_aceso_bloque * 1000);
         size_t read_bytes = fread(buffer, 1, block_size, src);
         if (read_bytes == 0 && ferror(src)) {
             log_error(logger, "copiar_bloques_file_tag: fread fallo en %s", src_block_path);
         }
 
+        usleep(retardo_aceso_bloque * 1000);
         size_t written = fwrite(buffer, 1, read_bytes, dst);
         if (written != read_bytes) {
             log_error(logger, "copiar_bloques_file_tag: fwrite parcial %zu de %zu en %s", written, read_bytes, dst_block_path);
@@ -1014,6 +1016,8 @@ char* calcular_hash_bloque(int nro_bloque_fisico, t_log* logger) {
         log_error(logger, "COMMIT: No se pudo abrir el bloque fisico %d para hashear", nro_bloque_fisico);
         return NULL;
     }
+
+    usleep(retardo_aceso_bloque * 1000);
 
     void* contenido = mmap(NULL, block_size, PROT_READ, MAP_PRIVATE, fd, 0);
     if (contenido == MAP_FAILED) {
