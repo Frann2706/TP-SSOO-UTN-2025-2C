@@ -24,6 +24,7 @@ t_query recibir_query(int socket_master);
 t_list* cargar_instrucciones(char* path_script, t_log* logger);
 
 t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* logger);
+t_query_data* query_data_cargar_simple(int qid, const char* path_script, t_log* logger);
 
 int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc);
 
@@ -40,7 +41,7 @@ void free_query_data(t_query_data* query);
 
 
 int flush_lista_paginas(t_list* lista, int qid);
-int memoria_flush_todos(int query_id);
+void memoria_flush_todos(int qid);
 
 //Manejos de errores storage
 void manejar_error_storage(int cod_op, int query_id, char* file, char* tag, t_log* logger);

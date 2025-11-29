@@ -16,10 +16,11 @@ extern int socket_master;
 extern int block_size;
 extern t_log* logger;
 
-extern t_dictionary* dic_query_data;
+extern t_list* lista_query_data;
 
 pthread_mutex_t mutex_query_data = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_query = PTHREAD_MUTEX_INITIALIZER;
+extern pthread_mutex_t mutex_marcos;
 
 void handshake_worker_storage(t_log* logger, char* identificador){
     t_paquete *paquete = malloc(sizeof(t_paquete));
@@ -125,66 +126,108 @@ t_list* cargar_instrucciones(char* path_script, t_log* logger) {
 void free_query_data(t_query_data* query) {
     if (!query) return;
     free(query->path);
-    if (query->instrucciones) 
-    list_destroy_and_destroy_elements(query->instrucciones, free);
+    if (query->instrucciones)
+        list_destroy_and_destroy_elements(query->instrucciones, free);
     free(query);
 }
 
 t_query_data* query_data_cargar_o_guardar(int qid, char* path_script, t_log* logger) {
 
-    char* key = string_itoa(qid);
-
     pthread_mutex_lock(&mutex_query_data);
 
-    if (dictionary_has_key(dic_query_data, key)) {
-        t_query_data* st = dictionary_get(dic_query_data, key);
-        // Si por algún motivo el mismo QID viene con otro path, recargar (edge case)
-        if (strcmp(st->path, path_script) != 0) {
-            // Reemplazo limpio
-            dictionary_remove(dic_query_data, key); // no libera
-            free_query_data(st);
-
-            t_query_data* nuevo = malloc(sizeof(t_query_data));
-            nuevo->qid = qid;
-            nuevo->path = strdup(path_script);
-            nuevo->instrucciones = cargar_instrucciones(path_script, logger);
-
-            if (!nuevo->instrucciones) { 
-                free(nuevo->path); 
-                free(nuevo); 
-                free(key); 
-                pthread_mutex_unlock(&mutex_query_data); 
-                return NULL; 
-            }
-            
-            dictionary_put(dic_query_data, key, nuevo);
-            
-            pthread_mutex_unlock(&mutex_query_data);
-            return nuevo;
-        }
-        free(key);
-        pthread_mutex_unlock(&mutex_query_data);
-        return st; // ya estaba
+    if (!lista_query_data) {
+        lista_query_data = list_create();
     }
 
-    // No existe: cargar del disco y guardar
+    // 1) Buscamos si ya está cacheada
+    t_query_data* encontrada = NULL;
+
+    int n = list_size(lista_query_data);
+    for (int i = 0; i < n; i++) {
+        t_query_data* q = list_get(lista_query_data, i);
+        if (q && q->qid == qid) {
+            encontrada = q;
+            break;
+        }
+    }
+
+    if (encontrada) {
+        // Ya la teníamos en cache
+        if (strcmp(encontrada->path, path_script) != 0) {
+            // CASO BORDE: mismo qid pero path distinto
+            log_warning(logger,
+                        "query_data_cargar_o_guardar: QID %d ya estaba con path '%s' y ahora llega '%s'. Recargo instrucciones.",
+                        qid, encontrada->path, path_script);
+
+            // Volamos lo anterior y recargamos
+            if (encontrada->instrucciones) {
+                list_destroy_and_destroy_elements(encontrada->instrucciones, free);
+            }
+            free(encontrada->path);
+
+            encontrada->path = strdup(path_script);
+            encontrada->instrucciones = cargar_instrucciones(path_script, logger);
+
+            if (!encontrada->instrucciones) {
+                log_error(logger,
+                          "query_data_cargar_o_guardar: fallo recargando instrucciones para QID %d",
+                          qid);
+                pthread_mutex_unlock(&mutex_query_data);
+                return NULL;
+            }
+        }
+
+        pthread_mutex_unlock(&mutex_query_data);
+        return encontrada;
+    }
+
+    // 2) No existe: crear nueva entrada
     t_query_data* nuevo = malloc(sizeof(t_query_data));
+    if (!nuevo) {
+        pthread_mutex_unlock(&mutex_query_data);
+        return NULL;
+    }
+
     nuevo->qid = qid;
     nuevo->path = strdup(path_script);
     nuevo->instrucciones = cargar_instrucciones(path_script, logger);
 
-    if (!nuevo->instrucciones) { 
-        free(nuevo->path); 
-        free(nuevo); 
-        free(key); 
-        pthread_mutex_unlock(&mutex_query_data); 
-        return NULL; 
+    if (!nuevo->path || !nuevo->instrucciones) {
+        log_error(logger,
+                  "query_data_cargar_o_guardar: fallo cargando instrucciones para QID %d (path %s)",
+                  qid, path_script);
+        if (nuevo->path) free(nuevo->path);
+        if (nuevo->instrucciones) list_destroy_and_destroy_elements(nuevo->instrucciones, free);
+        free(nuevo);
+        pthread_mutex_unlock(&mutex_query_data);
+        return NULL;
     }
 
-    dictionary_put(dic_query_data, key, nuevo); // el diccionario se queda con 'key'
+    list_add(lista_query_data, nuevo);
+
     pthread_mutex_unlock(&mutex_query_data);
     return nuevo;
 }
+
+t_query_data* query_data_cargar_simple(int qid, const char* path_script, t_log* logger) {
+    t_query_data* q = malloc(sizeof(t_query_data));
+    if (!q) return NULL;
+
+    q->qid = qid;
+    q->path = strdup(path_script);
+    q->instrucciones = cargar_instrucciones(path_script, logger);
+
+    if (!q->instrucciones) {
+        free(q->path);
+        free(q);
+        return NULL;
+    }
+
+    return q;
+}
+
+
+
 
 int ejecutar_instruccion(int query_id, char* linea_original, t_log* logger, int pc) {
     // ================== 0) Validación y copia de trabajo ==================
@@ -681,39 +724,41 @@ int memoria_flush(char* nombre_archivo, char* nombre_tag, int query_id) {
 }
 
 // --- FLUSH de TODO lo sucio (todas las entradas del diccionario) ---
-int memoria_flush_todos(int query_id) {
-    // 1) sacar snapshot de las keys sin mantener el lock
-    pthread_mutex_lock(&mutex_tablas_paginas);
-    t_list* keys = dictionary_keys(tablas_paginas); // lista de char* (copias)
-    pthread_mutex_unlock(&mutex_tablas_paginas);
+void memoria_flush_todos(int qid) {
 
-    if (!keys) return LISTO_OK;
+    pthread_mutex_lock(&mutex_marcos);
 
-    int resultado_final = LISTO_OK;
+    log_info(logger, "FLUSH_TODOS: Iniciando flush de todas las páginas modificadas para Query %d", qid);
 
-    // 2) recorrer keys y flushear cada lista
-    for (int i = 0; i < list_size(keys); i++) {
-        char* key = list_get(keys, i);
+    for (int i = 0; i < cant_marcos; i++) {
+        t_pagina* pag = tabla_marcos[i];
+        if (!pag) continue;
 
-        pthread_mutex_lock(&mutex_tablas_paginas);
-        t_list* lista = dictionary_get(tablas_paginas, key);
-        pthread_mutex_unlock(&mutex_tablas_paginas);
+        // Solo nos interesan las páginas presentes y modificadas
+        if (!pag->presente || !pag->modificada) continue;
 
-        if (lista) {
-            int resultado = flush_lista_paginas(lista, query_id);
-            if(resultado != LISTO_OK){
-                resultado_final=resultado;
-                break;
-            }
+        log_info(logger,
+                 "FLUSH_TODOS: Query %d -> escribiendo %s:%s (pagina %d, marco %d)",
+                 qid, pag->file, pag->tag, pag->nro_pagina, pag->marco);
+
+        // IMPORTANTE:
+        // escribir_pagina_en_storage NO toca tabla_marcos ni tablas_paginas
+        int rta = escribir_pagina_en_storage(pag, qid);
+
+        if (rta != LISTO_OK) {
+            log_error(logger,
+                      "FLUSH_TODOS: Error %d al escribir %s:%s (pagina %d, marco %d) durante desalojo de Query %d",
+                      rta, pag->file, pag->tag, pag->nro_pagina, pag->marco, qid);
+            // Podés decidir si querés seguir o cortar; por ahora seguimos.
+        } else {
+            pag->modificada = false;  // ya está en disco
         }
     }
 
-    // 3) liberar snapshot de keys
-    list_destroy_and_destroy_elements(keys, free);
+    log_info(logger, "FLUSH_TODOS: Finalizado flush para Query %d", qid);
 
-    return resultado_final;
+    pthread_mutex_unlock(&mutex_marcos);
 }
-
 //Delete terminado
 int storage_delete(char* nombre_archivo, char* nombre_tag, int query_id){
     t_paquete* paquete = malloc(sizeof(t_paquete));

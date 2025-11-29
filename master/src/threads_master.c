@@ -470,6 +470,7 @@ void* atender_cliente(void* arg) {
                 int qid = pqid ? *pqid : -1;
                 int pc  = ppc  ? *ppc  : 0;
                 
+                log_info(logger, "el pc que me llegó es %d", pc);
 
 
                 // 1. Buscar la query por qid (esto ahora compila)

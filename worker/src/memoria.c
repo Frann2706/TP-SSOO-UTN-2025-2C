@@ -118,17 +118,20 @@ t_pagina* crear_pagina(char* file, char* tag, int nro_pagina) {
 
     char* key = string_from_format("%s:%s", file, tag);
 
-
-    if (!dictionary_has_key(tablas_paginas, key)) {
-        dictionary_put(tablas_paginas, key, list_create());
+    t_list* lista = dictionary_get(tablas_paginas, key);
+    if (!lista) {
+        // acá el diccionario se queda con `key`, NO la volvemos a free-ar
+        lista = list_create();
+        dictionary_put(tablas_paginas, key, lista);
+    } else {
+        // ya existía una key igual; la que acabamos de crear es basura, esta sí se puede liberar
+        free(key);
     }
 
-    t_list* lista = dictionary_get(tablas_paginas, key);
     list_add(lista, pag);
-
-    free(key);
     return pag;
 }
+
 
 void destruir_pagina(void* elem) {
     t_pagina* pag = (t_pagina*)elem;

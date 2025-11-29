@@ -6,6 +6,7 @@
 #include <commons/config.h>
 #include <commons/log.h>
 #include <commons/collections/dictionary.h>
+#include <commons/collections/list.h>
 #include <worker.h>
 #include <thread_listener.h>
 #include <thread_interpreter.h>
@@ -33,7 +34,7 @@ int retardo_memoria;
 
 char* path_queries;
 
-t_dictionary* dic_query_data;
+t_list* lista_query_data = NULL;
 
 sem_t sem_execute;
 
@@ -106,7 +107,7 @@ void leer_configuracion(t_config* config){
 }
 
 void cargar_estructuras(){
-    dic_query_data = dictionary_create();
+    lista_query_data = list_create();
 
 
     sem_init(&sem_execute, 0, 0);
