@@ -315,7 +315,7 @@ int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int so
         if (!pagina) {
             log_error(logger, "No se pudo obtener página %d", nro_pagina);
             free(buffer_completo);
-            return -1; // Manejar error acorde a tu lógica
+            return error_code; // Manejar error acorde a tu lógica
         }
 
         int espacio_en_pagina = tam_marco - offset;
@@ -374,7 +374,7 @@ int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, in
         t_pagina* pagina = obtener_pagina(file, tag, nro_pagina, query_id, &error_code);
         if (!pagina) {
             log_error(logger, "No se pudo obtener la página %d de %s:%s", nro_pagina, file, tag);
-            return -1;
+            return error_code;
         }
 
         // Calcular cuánto escribir en esta página
