@@ -329,6 +329,7 @@ int leer_bytes_y_enviar(char* file, char* tag, int dir_base, int tamanio, int so
         pthread_mutex_lock(&mutex_memoria_interna); // Protegemos lectura de RAM
         memcpy(buffer_completo + bytes_leidos_total, (char*)dir_marco + offset, bytes_a_leer);
         log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", query_id, direccion_fisica, bytes_a_leer, (char*)dir_marco + offset);
+        usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Actualizar metadata
@@ -388,7 +389,7 @@ int escribir_bytes(char* file, char* tag, int direccion_logica, void* buffer, in
 
         memcpy(destino, (char*)buffer + bytes_escritos, bytes_a_escribir);
         log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s", query_id, direccion_fisica, bytes_a_escribir, (char*)buffer + bytes_escritos);
-        //usleep(retardo_memoria * 1000);
+        usleep(retardo_memoria * 1000);
         pthread_mutex_unlock(&mutex_memoria_interna);
 
         // Marcar como modificada
