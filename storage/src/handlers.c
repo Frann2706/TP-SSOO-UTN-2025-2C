@@ -491,6 +491,15 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     int nro_bloque_fisico = meta->block_numbers[nro_bloque_logico];
     t_file_tag_metadata_destroy(meta);
 
+    if (nro_bloque_fisico < 0 || nro_bloque_fisico >= cant_bloques) {
+        log_error(logger, "Error READ_BLOCK: Bloque físico %d fuera de rango (Total FS: %d). Corrupción de metadata en %s:%s", 
+                  nro_bloque_fisico, cant_bloques, nombre_archivo, nombre_tag);
+        list_destroy_and_destroy_elements(valores, free);
+        int err = WTF_ERROR; // O un código de error de integridad
+        send(socket_cliente, &err, sizeof(int), 0);
+        return;
+    }
+
 
     pthread_mutex_lock(&mutexes_bloques_fisicos[nro_bloque_fisico]); // bloqueo el acceso al archivo .dat
 
@@ -503,6 +512,7 @@ void handle_pagina_bloque(int socket_cliente, t_log* logger) {
     FILE* fp = fopen(path_bloque_fisico, "rb"); // "rb" para lectura binaria
     if (fp == NULL) {
         log_error(logger, "[Storage] - Error READ_BLOCK: No se pudo abrir (fopen) el bloque físico %d (%s): %s", nro_bloque_fisico, path_bloque_fisico, strerror(errno));
+        pthread_mutex_unlock(&mutexes_bloques_fisicos[nro_bloque_fisico]);
         list_destroy_and_destroy_elements(valores, free);
         int err = WTF_ERROR;
         send(socket_cliente, &err, sizeof(int), 0);
@@ -864,21 +874,32 @@ void handle_delete(int socket_cliente, t_log* logger) {
 
 // HANDSHAKE_STORAGE
 void handle_handshake_storage(int socket_cliente, t_log* logger) {
-    //usleep(retardo_operacion * 1000);
+    usleep(retardo_operacion * 1000);
+    log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker (fd=%d)", socket_cliente);
 
-    log_info(logger, "Recibí HANDSHAKE_STORAGE de un Worker");
     char* id = recibir_nombre(socket_cliente, logger);
+    if (!id) {
+        log_error(logger,
+                  "handle_handshake_storage: recibir_nombre devolvió NULL (fd=%d)",
+                  socket_cliente);
+        return;
+    }
 
-    agregar_worker(id, socket_cliente);
+    registrar_worker_storage(socket_cliente, id, logger);
+    free(id);   // igual que en MASTER: adentro ya hicimos strdup
 
     t_paquete* paquete = malloc(sizeof(t_paquete));
+    if (!paquete) {
+        log_error(logger, "handle_handshake_storage: malloc paquete fallo");
+        return;
+    }
+
     paquete->codigo_operacion = HANDSHAKE_WORKER;
-    crear_buffer(paquete); 
+    crear_buffer(paquete);
 
     cargar_int_buffer(paquete->buffer, block_size);
 
     enviar_paquete(paquete, socket_cliente);
-
     eliminar_paquete(paquete);
 }
 

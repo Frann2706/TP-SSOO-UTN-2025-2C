@@ -90,7 +90,7 @@ int setear_o_usar_fs() {
     char* dir_blocks   = string_from_format("%s/physical_blocks",             punto_montaje);
     char* dir_files    = string_from_format("%s/files",                       punto_montaje);
     char* path_bitmap  = string_from_format("%s/bitmap.bin",                  punto_montaje);
-    char* path_superblock = string_from_format("%s/superblock.config",        punto_montaje);
+    char* path_superblock = string_from_format("%s/superblock.cfg",        punto_montaje);
     char* path_hashidx = string_from_format("%s/blocks_hash_index.config",    punto_montaje);
 
     strncpy(fs->bitmap_path, path_bitmap, MAX_BLOCK_PATH);
@@ -640,7 +640,7 @@ void read_block_file_tag(char* file, char* tag, int base_direccion, int tamanio_
     int offset = base_direccion % block_size;
     int block_nro = meta->block_numbers[bloque_idx];
     char block_path[256];
-    snprintf(block_path, sizeof(block_path), "%s/fs/physical_blocks/block%04d.dat", punto_montaje, block_nro);
+    snprintf(block_path, sizeof(block_path), "%s/physical_blocks/block%04d.dat", punto_montaje, block_nro);
 
     FILE* f = fopen(block_path, "rb");
     if (f) {

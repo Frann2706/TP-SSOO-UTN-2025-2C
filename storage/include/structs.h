@@ -41,10 +41,11 @@ typedef struct {
     uint32_t block_count;           // Cantidad de bloques asignados
 } t_file_tag_metadata;
 
-typedef struct{
-    char* id;
+typedef struct {
     int socket;
-} t_worker;
+    char* id;
+} t_worker_storage;
+
 
 t_file_tag_metadata* t_file_tag_metadata_create( char* nombre_archivo,  char* nombre_tag);
 
@@ -54,9 +55,9 @@ void t_file_tag_metadata_destroy(t_file_tag_metadata* m);
 
 void t_file_tag_metadata_load(char* path, t_file_tag_metadata* m);
 
-void agregar_worker(char* worker_id, int socket_fd);
-void quitar_worker_por_socket(int socket_fd);
-void free_worker(void* ptr);
+void registrar_worker_storage(int sock, const char* ident, t_log* logger);
+void quitar_worker_por_socket(int sock, t_log* logger);
+int cantidad_workers_storage(void);
 
 
 #endif

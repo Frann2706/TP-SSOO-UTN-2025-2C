@@ -87,11 +87,13 @@ void* atender_cliente(void* args) {
                 break;
             }
 
-            case -1:{
-                quitar_worker_por_socket(socket_cliente);
+            case -1: {
+                log_info(logger, "auch se desconectó el worker (fd=%d)", socket_cliente);
+                quitar_worker_por_socket(socket_cliente, logger);
                 liberar_conexion(socket_cliente);
                 return NULL;
             }
+
             
             default:{
                 log_warning(logger, "Código no manejado: %d", cod_op);

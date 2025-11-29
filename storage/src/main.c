@@ -4,6 +4,7 @@
 #include <protocolo.h>
 #include <stdlib.h>
 #include <commons/config.h>
+#include <commons/collections/list.h>
 #include <commons/log.h>
 #include <threads.h>
 #include <threads_st.h>
@@ -27,7 +28,7 @@ pthread_mutex_t mutex_metadata = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t* mutexes_bloques_fisicos = NULL;
 
 
-t_dictionary* diccionario_workers = NULL;
+t_list* g_workers_storage = NULL;
 pthread_mutex_t mutex_workers = PTHREAD_MUTEX_INITIALIZER;
 int total_workers = 0;
 
@@ -82,7 +83,7 @@ int main(int argc, char* argv[]) {
 
 
 void cargar_estructuras(){
-    diccionario_workers = dictionary_create();
+    g_workers_storage = list_create();
 
     int resultado = setear_o_usar_fs();
     if (resultado != 0) {

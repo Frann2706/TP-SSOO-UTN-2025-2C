@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <errno.h>
 #include <commons/collections/dictionary.h>
+#include <commons/collections/list.h>
 
 extern t_storage_fs* fs;
 extern pthread_mutex_t mutex_bitmap;
@@ -13,7 +14,7 @@ extern pthread_mutex_t mutex_metadata;
 
 extern t_log* logger;
 
-extern t_dictionary* diccionario_workers;
+extern t_list* g_workers_storage;
 extern pthread_mutex_t mutex_workers;
 extern int total_workers;
 
@@ -198,73 +199,75 @@ void t_file_tag_metadata_load(char* path, t_file_tag_metadata* m) {
 }
 
 // Funciones de Diccionario global de workers
-void agregar_worker(char* worker_id, int socket_fd) {
-    if (!worker_id) return;
-
-    // ⚠️ asegúrate de que el diccionario y el mutex están listos
-    if (!diccionario_workers) {
-        diccionario_workers = dictionary_create();   // crea si no existe
-        // si preferís fallar en vez de crear:
-        // log_error(logger, "diccionario_workers == NULL"); return;
-    }
-
-    t_worker* w = malloc(sizeof(t_worker));
-    if (!w) return;
-    w->id = strdup(worker_id);
-    w->socket = socket_fd;
-
-    char keybuf[32];
-    snprintf(keybuf, sizeof(keybuf), "%d", socket_fd);
-    char* key_socket = strdup(keybuf); 
-
-    if (!key_socket) { free(w->id); free(w); return; }
-
+void registrar_worker_storage(int sock, const char* ident, t_log* logger) {
     pthread_mutex_lock(&mutex_workers);
 
-    // Si ya existía ese socket, reemplazamos limpiamente
-    if (dictionary_has_key(diccionario_workers, key_socket)) {
-        dictionary_remove_and_destroy(diccionario_workers, key_socket, free_worker);
-        if (total_workers > 0) total_workers--;
-    }
+    if (!g_workers_storage)
+        g_workers_storage = list_create();
 
-    // OJO: commons NO duplica la key; le pasamos ownership de key_socket
-    dictionary_put(diccionario_workers, strdup(key_socket), w);
-    total_workers++;
-
-    pthread_mutex_unlock(&mutex_workers);
-
-    log_info(logger, "##Se conecta el Worker %s Cantidad de Workers: %d", worker_id, total_workers);
-}
-
-void quitar_worker_por_socket(int socket_fd) {
-    char* key_socket = string_itoa(socket_fd);
-
-    pthread_mutex_lock(&mutex_workers);
-
-    t_worker* w = dictionary_get(diccionario_workers, key_socket);
+    t_worker_storage* w = malloc(sizeof *w);
     if (!w) {
         pthread_mutex_unlock(&mutex_workers);
-        free(key_socket);
-        log_warning(logger, "[WORKER] Desconexion de fd=%d, pero no estaba registrado", socket_fd);
+        log_error(logger, "registrar_worker_storage: malloc fallo");
         return;
     }
 
-    int total_restante = (total_workers > 0) ? total_workers - 1 : 0;
+    w->socket = sock;
+    w->id = strdup(ident ? ident : "worker");
+    if (!w->id) {
+        free(w);
+        pthread_mutex_unlock(&mutex_workers);
+        log_error(logger, "registrar_worker_storage: strdup fallo");
+        return;
+    }
 
-    // Logueamos ANTES de liberar la estructura (para usar w->id)
-    log_info(logger, "##Se desconecta el Worker %s Cantidad de Workers: %d", w->id, total_restante);
-
-    dictionary_remove_and_destroy(diccionario_workers, key_socket, free_worker);
-    total_workers = total_restante;
+    list_add(g_workers_storage, w);
+    int total = list_size(g_workers_storage);
 
     pthread_mutex_unlock(&mutex_workers);
-    free(key_socket);
+
+    log_info(logger,
+             "##Se conecta el Worker %s - Cantidad de Workers: %d",
+             w->id, total);
 }
 
-void free_worker(void* ptr) {
-    if (!ptr) return;
-    t_worker* worker = (t_worker*)ptr;
-    free(worker->id);
-    free(worker);
+
+
+void quitar_worker_por_socket(int sock, t_log* logger) {
+    pthread_mutex_lock(&mutex_workers);
+
+    if (!g_workers_storage) {
+        pthread_mutex_unlock(&mutex_workers);
+        log_warning(logger,
+                    "[WORKER] Desconexion de fd=%d, pero la lista de workers es NULL",
+                    sock);
+        return;
+    }
+
+    int n = list_size(g_workers_storage);
+    for (int i = 0; i < n; i++) {
+        t_worker_storage* w = list_get(g_workers_storage, i);
+        if (w->socket == sock) {
+            list_remove(g_workers_storage, i);
+
+            int total_restante = list_size(g_workers_storage);
+            log_info(logger,
+                     "##Se desconecta el Worker %s - Cantidad de Workers: %d",
+                     w->id, total_restante);
+
+            free(w->id);
+            free(w);
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_workers);
+}
+
+int cantidad_workers_storage(void) {
+    pthread_mutex_lock(&mutex_workers);
+    int n = g_workers_storage ? list_size(g_workers_storage) : 0;
+    pthread_mutex_unlock(&mutex_workers);
+    return n;
 }
 
